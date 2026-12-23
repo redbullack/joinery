@@ -1,0 +1,192 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { compile, SpecError } from "@/lib/compile";
+import { addTable, resultKey } from "@/lib/edit";
+import { formatCell, postJson } from "@/lib/format";
+import type { QueryResult } from "@/lib/saved";
+import { emptySpec, querySpecSchema, type Catalog, type QuerySpec } from "@/lib/spec";
+import { ms } from "@/lib/advice";
+import { Canvas } from "./canvas";
+import { ChatBox } from "./chat-box";
+import { Inspector } from "./inspector";
+import { Performance } from "./performance";
+import { ResultChart } from "./result-chart";
+import { ResultGrid } from "./result-grid";
+import { Tabs } from "./result-tabs";
+import { SaveDialog, type Existing } from "./save-dialog";
+
+type Props = { catalogs: Catalog[]; initialSpec: QuerySpec; existing: Existing | null; signedIn: boolean; aiReady: boolean };
+
+const STASH_KEY = "joinery-draft"; // 로그인하러 갔다 와도 만들던 노드를 잃지 않게 한다.
+const MAX_HISTORY = 50;
+
+export function Editor({ catalogs, initialSpec, existing: initialExisting, signedIn, aiReady }: Props) {
+  const [spec, setSpec] = useState(initialSpec);
+  const [history, setHistory] = useState<QuerySpec[]>([]);
+  const [existing, setExisting] = useState(initialExisting);
+  const [fitKey, setFitKey] = useState("first");
+  const [result, setResult] = useState<(QueryResult & { key: string }) | null>(null);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const latestRun = useRef(0);
+
+  const catalog = catalogs.find((item) => item.source === spec.source)!;
+  const key = resultKey(spec);
+  const compiled = useMemo(() => {
+    try { return { ok: true as const, ...compile(spec, catalog) }; }
+    catch (reason) {
+      if (!(reason instanceof SpecError)) throw reason;
+      return { ok: false as const, message: reason.message };
+    }
+  }, [spec, catalog]);
+
+  const run = useCallback(async (target: QuerySpec) => {
+    const number = ++latestRun.current;
+    setRunning(true); setError(null);
+    try {
+      const next = await postJson<QueryResult>("/api/run", { spec: target });
+      if (number === latestRun.current) setResult({ ...next, key: resultKey(target) }); // 늦게 도착한 이전 결과는 버린다.
+    } catch (reason) {
+      if (number === latestRun.current) setError((reason as Error).message);
+    }
+    if (number === latestRun.current) setRunning(false);
+  }, []);
+
+  const change = (update: (spec: QuerySpec) => QuerySpec) => {
+    const next = update(spec);
+    if (next === spec) return;
+    setHistory((current) => [...current, spec].slice(-MAX_HISTORY));
+    setSpec(next);
+  };
+  const replace = (next: QuerySpec) => { change(() => next); setFitKey(crypto.randomUUID()); void run(next); };
+  const undo = () => {
+    const previous = history.at(-1);
+    if (!previous) return;
+    setSpec(previous);
+    setHistory(history.slice(0, -1));
+  };
+  const canRun = compiled.ok && !running;
+
+  // 처음 열 때 한 번: 로그인 전에 만들던 것이 있으면 되살리고 바로 실행한다.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    queueMicrotask(() => {
+      let first = initialSpec;
+      const stash = sessionStorage.getItem(STASH_KEY);
+      if (stash && signedIn) {
+        sessionStorage.removeItem(STASH_KEY);
+        try {
+          const parsed = querySpecSchema.safeParse(JSON.parse(stash));
+          if (parsed.success) { first = parsed.data; setSpec(first); setFitKey("restored"); }
+        } catch { /* 읽을 수 없으면 무시한다. */ }
+      }
+      if (isComplete(first, catalogs)) void run(first);
+    });
+  }, [initialSpec, catalogs, run, signedIn]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && canRun) { event.preventDefault(); void run(spec); }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [canRun, run, spec]);
+
+  const stale = result !== null && result.key !== key;
+
+  return (
+    <div className="grid flex-1 lg:grid-cols-[17rem_minmax(0,1fr)_18rem]">
+      <aside className="space-y-8 border-line p-4 max-lg:border-b lg:border-r">
+        <ChatBox spec={spec} aiReady={aiReady} onDraft={replace} />
+        <section className="text-sm">
+          <h2 className="text-base font-semibold">직접 만들기</h2>
+          <p className="mt-3 mb-1.5 text-muted">1. DB 고르기</p>
+          <div className="grid grid-cols-2 gap-2">
+            {catalogs.map((item) => (
+              <button key={item.source} type="button" aria-pressed={item.source === spec.source}
+                onClick={() => { if (item.source !== spec.source) { change(() => emptySpec(item.source)); setResult(null); setExisting(null); setError(null); } }}
+                className="cursor-pointer rounded-md border border-line px-3 py-2 text-left hover:border-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-page">
+                <span className="block font-medium">{item.title}</span>
+                <span className="block text-xs opacity-75">{item.engine}</span>
+              </button>
+            ))}
+          </div>
+          <p className="mt-5 mb-1.5 text-muted">2. 테이블 놓기</p>
+          <ul className="space-y-1.5">
+            {catalog.tables.map((table) => (
+              <li key={table.name}>
+                <button type="button" disabled={spec.tables.length >= 8}
+                  onClick={() => { change((current) => addTable(current, table.name, catalog)); setFitKey(crypto.randomUUID()); }}
+                  className="flex w-full cursor-pointer items-center justify-between rounded-md border border-line px-3 py-2 text-left hover:border-ink disabled:opacity-45">
+                  <span className="font-medium">{table.label}</span>
+                  <span className="font-mono text-xs text-muted">{table.name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-5 text-muted">3. 노드에서 볼 열을 체크하고, 열 옆의 점을 끌어 다른 테이블과 이으세요.</p>
+        </section>
+      </aside>
+
+      <main className="flex min-w-0 flex-col">
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
+          <h1 className="mr-auto min-w-0 truncate font-semibold">{existing?.title ?? "새 쿼리"}</h1>
+          <button type="button" className="button" onClick={undo} disabled={history.length === 0}>되돌리기</button>
+          {signedIn
+            ? <SaveDialog spec={spec} disabled={!compiled.ok} existing={existing} onSaved={setExisting} />
+            : <Link href="/login" className="button" onClick={() => sessionStorage.setItem(STASH_KEY, JSON.stringify(spec))}>로그인하고 저장</Link>}
+          <button type="button" className="button button-primary min-w-20" disabled={!canRun} title="Ctrl+Enter" onClick={() => void run(spec)}>{running ? "실행 중" : "실행"}</button>
+        </div>
+        <div className="relative h-[430px] shrink-0 border-b border-line">
+          <Canvas spec={spec} catalog={catalog} fitKey={fitKey} onChange={change} />
+          {spec.tables.length === 0 && (
+            <p className="pointer-events-none absolute inset-0 grid place-items-center px-6 text-center text-lg text-muted">왼쪽에서 테이블을 고르면 여기에 놓입니다</p>
+          )}
+        </div>
+        <div className="min-w-0 px-4 pb-10">
+          {!compiled.ok && <Notice>{compiled.message}</Notice>}
+          {compiled.ok && compiled.warnings.map((warning) => <Notice key={warning}>{warning}</Notice>)}
+          {error && <Notice alert>{error}</Notice>}
+          <Tabs
+            aside={result && <span aria-live="polite">{stale ? "구성이 바뀌었습니다. 다시 실행해 주세요" : `${result.rows.length.toLocaleString()}행, ${ms(result.ms)}`}</span>}
+            tabs={[
+              { name: "표", content: result ? <div className={stale ? "opacity-50" : ""}><ResultGrid columns={result.columns} rows={result.rows} /></div> : <Empty running={running} /> },
+              { name: "차트", content: result ? <div className={stale ? "opacity-50" : ""}><ResultChart columns={result.columns} rows={result.rows} /></div> : <Empty running={running} /> },
+              { name: "성능", content: compiled.ok ? <Performance key={key} spec={spec} catalog={catalog} /> : <Empty running={false} /> },
+              { name: "SQL", content: compiled.ok ? <SqlView sql={compiled.sql} values={compiled.values} /> : <Empty running={false} /> },
+            ]}
+          />
+        </div>
+      </main>
+
+      <aside className="border-line p-4 max-lg:border-t lg:border-l">
+        <Inspector spec={spec} catalog={catalog} onChange={change} />
+      </aside>
+    </div>
+  );
+}
+
+function isComplete(spec: QuerySpec, catalogs: Catalog[]) {
+  try { compile(spec, catalogs.find((item) => item.source === spec.source)!); return true; } catch { return false; }
+}
+
+function Notice({ alert = false, children }: { alert?: boolean; children: string }) {
+  return <p role={alert ? "alert" : "status"} className={`mt-3 rounded-md px-3 py-2.5 text-sm ${alert ? "bg-accent text-on-accent" : "bg-panel"}`}>{children}</p>;
+}
+
+function Empty({ running }: { running: boolean }) {
+  return <p className="py-10 text-center text-muted">{running ? "실행하고 있습니다" : "노드를 완성하고 실행하면 결과가 나옵니다"}</p>;
+}
+
+export function SqlView({ sql, values }: { sql: string; values: string[] }) {
+  return (
+    <div className="space-y-3 text-sm">
+      <pre className="overflow-x-auto rounded-md bg-panel p-4 font-mono leading-relaxed">{sql}</pre>
+      {values.length > 0 && <p className="text-muted">따로 넘기는 값: {values.map((value, index) => `${index + 1}번 ${formatCell(value)}`).join(", ")}</p>}
+    </div>
+  );
+}

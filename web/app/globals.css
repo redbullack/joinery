@@ -1,0 +1,90 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#ffffff, #131313);
+  --panel: light-dark(#f6f6f4, #1c1c1c);
+  --ink: light-dark(#161616, #f0f0ee);
+  --muted: light-dark(#61615e, #a3a39e);
+  --line: light-dark(#dededa, #353533);
+  --accent: light-dark(#cf3f10, #ff8558);
+  --on-accent: light-dark(#ffffff, #1a0a04);
+  --c1: light-dark(#257de0, #338ced);
+  --c2: light-dark(#f47230, #e76624);
+  --c3: light-dark(#00b894, #00a888);
+  --c4: light-dark(#f2a600, #d28e05);
+  --c5: light-dark(#ee7fac, #e24d8b);
+  --c6: light-dark(#008a17, #0aac23);
+  --c7: light-dark(#6a4ce2, #9887ef);
+  --c8: light-dark(#ec4647, #eb6263);
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-panel: var(--panel);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --font-sans: "Pretendard Variable", Pretendard, system-ui, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+}
+
+body {
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  word-break: keep-all;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@layer components {
+  .button {
+    @apply inline-flex h-10 cursor-pointer items-center justify-center rounded-md border border-line px-3.5 text-sm font-medium hover:border-ink disabled:cursor-not-allowed disabled:opacity-45;
+  }
+  .button-primary {
+    @apply border-transparent bg-accent text-on-accent hover:border-transparent hover:opacity-90;
+  }
+  .field {
+    @apply h-10 w-full min-w-0 rounded-md border border-line bg-page px-2.5 text-sm hover:border-muted;
+  }
+}
+
+/* React Flow */
+.react-flow {
+  --xy-background-color: var(--page);
+  --xy-background-pattern-color: var(--line);
+  --xy-edge-stroke: var(--ink);
+  --xy-edge-stroke-width: 2;
+  --xy-edge-stroke-selected: var(--accent);
+  --xy-connectionline-stroke: var(--accent);
+  --xy-connectionline-stroke-width: 2;
+  --xy-controls-button-background-color: var(--page);
+  --xy-controls-button-background-color-hover: var(--panel);
+  --xy-controls-button-color: var(--ink);
+  --xy-controls-button-color-hover: var(--ink);
+  --xy-controls-button-border-color: var(--line);
+  --xy-attribution-background-color: transparent;
+}
+.react-flow__handle {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: var(--page);
+  border: 2px solid var(--muted);
+}
+.react-flow__handle::after {
+  position: absolute;
+  inset: -9px;
+  content: "";
+}
+.react-flow__handle:hover,
+.react-flow__handle.connectingto {
+  border-color: var(--accent);
+  background: var(--accent);
+}

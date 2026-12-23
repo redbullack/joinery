@@ -1,0 +1,70 @@
+import { z } from "zod";
+
+/** 화면의 노드 구성과 저장 형식이 함께 쓰는 쿼리 정의. SQL 문자열은 저장하지 않고 항상 여기서 만든다. */
+
+export const SOURCE_IDS = ["shop", "support"] as const;
+export type SourceId = (typeof SOURCE_IDS)[number];
+
+const id = z.string().regex(/^[a-z0-9]{1,12}$/);
+const name = z.string().min(1).max(64);
+
+const columnRef = z.object({ table: id, column: name });
+
+export const AGGREGATES = ["count", "count_distinct", "sum", "avg", "min", "max"] as const;
+export type Aggregate = (typeof AGGREGATES)[number];
+export const BUCKETS = ["day", "month", "year"] as const;
+export type Bucket = (typeof BUCKETS)[number];
+export const OPERATORS = ["eq", "neq", "gt", "gte", "lt", "lte", "contains", "is_null", "not_null"] as const;
+export type Operator = (typeof OPERATORS)[number];
+
+export const MAX_ROWS = 1000;
+
+export const querySpecSchema = z.object({
+  source: z.enum(SOURCE_IDS),
+  tables: z.array(z.object({ id, name, x: z.number(), y: z.number() })).max(8),
+  joins: z.array(z.object({ id, from: columnRef, to: columnRef, type: z.enum(["inner", "left"]) })).max(12),
+  columns: z.array(columnRef.extend({ id, aggregate: z.enum(AGGREGATES).optional(), bucket: z.enum(BUCKETS).optional() })).max(20),
+  filters: z.array(columnRef.extend({ id, op: z.enum(OPERATORS), value: z.string().max(200) })).max(12),
+  sort: z.object({ column: id, direction: z.enum(["asc", "desc"]) }).nullable(),
+  limit: z.number().int().min(1).max(MAX_ROWS),
+});
+
+export type QuerySpec = z.infer<typeof querySpecSchema>;
+export type SpecTable = QuerySpec["tables"][number];
+export type SpecJoin = QuerySpec["joins"][number];
+export type SpecColumn = QuerySpec["columns"][number];
+export type SpecFilter = QuerySpec["filters"][number];
+export type ColumnRef = z.infer<typeof columnRef>;
+
+export const emptySpec = (source: SourceId): QuerySpec =>
+  ({ source, tables: [], joins: [], columns: [], filters: [], sort: null, limit: 100 });
+
+export type ColumnKind = "number" | "text" | "date" | "datetime";
+export type CatalogColumn = {
+  name: string; label: string; kind: ColumnKind;
+  unique: boolean; references: { table: string; column: string } | null;
+  /** 값의 종류가 적은 글자 열이면 그 목록. 조건을 고를 때 쓴다. */
+  values?: string[];
+};
+export type CatalogIndex = { name: string; columns: string[] };
+export type CatalogTable = { name: string; label: string; rows: number; columns: CatalogColumn[]; indexes: CatalogIndex[] };
+export type Catalog = { source: SourceId; title: string; engine: "PostgreSQL" | "MySQL"; tables: CatalogTable[] };
+
+export const AGGREGATE_LABEL: Record<Aggregate, string> = {
+  count: "개수", count_distinct: "종류 수", sum: "합계", avg: "평균", min: "최솟값", max: "최댓값",
+};
+export const BUCKET_LABEL: Record<Bucket, string> = { day: "일별", month: "월별", year: "연도별" };
+export const OPERATOR_LABEL: Record<Operator, string> = {
+  eq: "같음", neq: "같지 않음", gt: "보다 큼", gte: "이상", lt: "보다 작음", lte: "이하",
+  contains: "포함", is_null: "비어 있음", not_null: "비어 있지 않음",
+};
+
+export const isTime = (kind: ColumnKind) => kind === "date" || kind === "datetime";
+
+/** 열 종류에 맞는 요약과 조건만 고를 수 있게 한다. */
+export const aggregatesFor = (kind: ColumnKind): Aggregate[] =>
+  kind === "number" ? [...AGGREGATES] : isTime(kind) ? ["count", "count_distinct", "min", "max"] : ["count", "count_distinct"];
+export const operatorsFor = (kind: ColumnKind): Operator[] =>
+  kind === "text" ? ["eq", "neq", "contains", "is_null", "not_null"] : ["eq", "neq", "gt", "gte", "lt", "lte", "is_null", "not_null"];
+
+export const needsValue = (op: Operator) => op !== "is_null" && op !== "not_null";

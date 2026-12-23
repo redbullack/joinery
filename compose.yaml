@@ -1,0 +1,52 @@
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: joinery
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?.env 파일에 DB_PASSWORD를 넣어 주세요}
+      POSTGRES_DB: joinery
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - ./db/postgres:/docker-entrypoint-initdb.d:ro
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # 초기화 중에는 TCP 접속을 받지 않으므로, 통과하면 예제 데이터까지 들어간 것이다.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "joinery"]
+      interval: 3s
+      retries: 40
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
+      MYSQL_DATABASE: support
+    ports: ["127.0.0.1:3306:3306"]
+    volumes:
+      - ./db/mysql:/docker-entrypoint-initdb.d:ro
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -h 127.0.0.1 -u support_reader -p$$MYSQL_ROOT_PASSWORD support -e 'SELECT 1'"]
+      interval: 3s
+      retries: 60
+
+  web:
+    build: ./web
+    environment:
+      APP_DB_URL: postgres://joinery:${DB_PASSWORD}@postgres:5432/joinery
+      SHOP_READER_URL: postgres://shop_reader:${DB_PASSWORD}@postgres:5432/shop
+      SHOP_OWNER_URL: postgres://shop_owner:${DB_PASSWORD}@postgres:5432/shop
+      SUPPORT_READER_URL: mysql://support_reader:${DB_PASSWORD}@mysql:3306/support
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?.env 파일에 BETTER_AUTH_SECRET을 넣어 주세요}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-}
+    extra_hosts: ["host.docker.internal:host-gateway"] # Linux에서도 내 PC의 Ollama에 닿게 한다
+    ports: ["3000:3000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      mysql: { condition: service_healthy }
+
+volumes:
+  postgres-data:
+  mysql-data:
