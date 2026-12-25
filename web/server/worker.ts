@@ -48,6 +48,7 @@ async function requireViewer(request: Request) {
 const prepare = (spec: QuerySpec) => ({ spec, catalog: CATALOGS[spec.source], compiled: compile(spec, CATALOGS[spec.source]) });
 
 const session: Handler = async (request) => {
+  await limit(request, "read");
   const viewer = await getViewer(request);
   return Response.json({
     viewer, aiReady: isAiReady(), aiLimit: isAiReady() ? await checkAi(request, viewer?.id) : null,
@@ -148,12 +149,14 @@ const draft: Handler = async (request) => {
 };
 
 const listQueries: Handler = async (request) => {
+  await limit(request, "read");
   const viewer = await getViewer(request);
   const [mine, shared] = await Promise.all([viewer ? listMine(viewer.id) : [], listPublic(viewer?.id ?? null)]);
   return Response.json({ mine, shared });
 };
 
 const readQuery: Handler = async (request, id) => {
+  await limit(request, "read");
   const found = await getSaved(id, (await getViewer(request))?.id ?? null);
   if (!found) throw new HttpError(404, "This query is not available.");
   return Response.json(found);
@@ -178,12 +181,15 @@ const changeQuery: Handler = async (request, id) => {
 
 const deleteQuery: Handler = async (request, id) => {
   const viewer = await requireViewer(request);
+  await limit(request, "save", viewer.id);
   if (!(await deleteSaved(id, viewer.id))) throw new HttpError(404, "This query is not available.");
   return Response.json({ ok: true });
 };
 
 const closeAccount: Handler = async (request) => {
-  await deleteAccount((await requireViewer(request)).id);
+  const viewer = await requireViewer(request);
+  await limit(request, "save", viewer.id);
+  await deleteAccount(viewer.id);
   return Response.json({ ok: true });
 };
 

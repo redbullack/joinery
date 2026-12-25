@@ -33,7 +33,7 @@ export type Config = {
   d1_databases: { binding: string; database_name: string; database_id: string }[];
   hyperdrive: { binding: string; id: string }[];
 };
-export const readConfig = () => JSON.parse(readFileSync(`${root}/wrangler.jsonc`, "utf8").replace(/^\s*\/\/.*$/gm, "")) as Config;
+export const readConfig = () => JSON.parse(readFileSync(`${root}/wrangler.jsonc`, "utf8").replace(/(^|,)\s*\/\/.*$/gm, "$1")) as Config;
 
 const SEEDS: Record<string, string> = { SYSTEM_DB: "server/schema.sql", SAMPLE_DB: ".generated/sample.sql" };
 

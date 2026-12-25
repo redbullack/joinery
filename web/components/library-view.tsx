@@ -20,6 +20,7 @@ export function LibraryView({ signedIn, mine, shared }: { signedIn: boolean; min
         {shared.length === 0 ? <p className="mt-3 text-muted">No public queries yet.</p> : <SavedList items={shared} />}
       </section>
       {signedIn && <DeleteAccount />}
+      <p className="text-sm text-muted"><Link href="/privacy" className="underline underline-offset-4 hover:text-ink">Privacy</Link></p>
     </main>
   );
 }

@@ -1,13 +1,12 @@
 import { env } from "cloudflare:workers";
 import { nextReset, pacificDay, type AiLimit } from "@/lib/ai-limit";
 import { AiError, limitError } from "./ai";
+import { networkOf } from "./rate-limit";
 
 /**
  * AI를 하루에 부를 수 있는 횟수. 한 사람이나 로그인하지 않은 방문자들이 무료 한도를 다 쓰지 못하게 나눈다. 값은 wrangler.jsonc의 AI_DAILY에서 정한다.
  * 인덱스 시험과 같은 daily_usage 테이블에 세되, 날짜는 Gemini의 한도와 같이 태평양 시간 자정에 바뀐다.
  */
-/** 한 사람이 쓰는 IPv6 주소는 뒤쪽 절반이 자주 바뀌므로 앞쪽 절반만 본다. */
-const network = (ip: string) => (ip.includes(":") ? [...ip.split("::")[0].split(":"), "0", "0", "0", "0"].slice(0, 4).join(":") : ip);
 
 /** 누구인지는 몰라도 같은 사람인지는 알 수 있는 값. IP와 사용자 번호를 그대로 남기지 않는다. */
 async function anonymize(id: string) {
@@ -26,7 +25,7 @@ const EXHAUSTED = "SELECT quota.key AS name FROM json_each(?2) AS quota JOIN dai
 
 async function quotasFor(request: Request, viewerId?: string) {
   const { total, guests, member, guest } = env.AI_DAILY;
-  const person = `ai:${await anonymize(viewerId ? `user ${viewerId}` : `ip ${network(request.headers.get("cf-connecting-ip") ?? "local")}`)}`;
+  const person = `ai:${await anonymize(viewerId ? `user ${viewerId}` : `ip ${networkOf(request)}`)}`;
   return JSON.stringify({ ai: total, ...(!viewerId && { "ai:guests": guests }), [person]: viewerId ? member : guest });
 }
 

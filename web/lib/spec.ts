@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+z.config({ jitless: true }); // zod는 빠르게 하려고 문자열을 코드로 실행해 본다. 보안 헤더(CSP)가 막는 일이므로 쓰지 않는다.
+
 /** 화면의 노드 구성과 저장 형식이 함께 쓰는 쿼리 정의. SQL 문자열은 저장하지 않고 항상 여기서 만든다. */
 
 export const SOURCE_IDS = ["d1", "neon"] as const;

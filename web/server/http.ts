@@ -32,11 +32,20 @@ export function describeError(error: unknown): { status: number; message: string
   return { status: 500, message: "The database did not respond. Please try again shortly." };
 }
 
+/** 화면의 보안 헤더는 out/_headers에 있고 Worker의 응답에는 붙지 않는다. API의 답은 화면으로 열거나 저장해 둘 일이 없으므로 모두 막는다. */
+function secure(response: Response) {
+  const secured = new Response(response.body, response);
+  secured.headers.set("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
+  secured.headers.set("x-content-type-options", "nosniff");
+  secured.headers.set("cache-control", "no-store");
+  return secured;
+}
+
 export const handle = <Rest extends unknown[]>(work: (request: Request, ...rest: Rest) => Promise<Response>) => async (request: Request, ...rest: Rest) => {
   try {
-    return await work(request, ...rest);
+    return secure(await work(request, ...rest));
   } catch (error) {
     const { status, message, limit } = describeError(error);
-    return Response.json({ error: message, limit }, { status });
+    return secure(Response.json({ error: message, limit }, { status }));
   }
 };

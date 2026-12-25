@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { AiLimit } from "@/lib/ai-limit";
 import { postJson, type RequestError } from "@/lib/format";
@@ -47,6 +48,7 @@ export function ChatBox({ spec, aiReady, limit, onLimit, onDraft }: Props) {
     <section className="text-sm">
       <h2 className="text-base font-semibold">Describe it</h2>
       <p className="mt-1 text-muted">{aiReady ? "Say what you want to see and AI places the nodes." : "Name a value and a grouping, like “monthly sales”, to place the nodes."}</p>
+      {aiReady && <p className="mt-1 text-xs text-muted">Sent to an outside AI service, so leave out personal details. <Link href="/privacy" className="underline underline-offset-4 hover:text-ink">Privacy</Link></p>}
       {limit && <AiLimitNotice limit={limit}>Built-in rules read your request for now, so keep it short, like “monthly sales”.</AiLimitNotice>}
       {(entries.length > 0 || busy) && (
         <ol ref={list} aria-live="polite" className="mt-3 max-h-52 space-y-2 overflow-y-auto">

@@ -41,7 +41,7 @@ const system = fakeD1(readFileSync("server/schema.sql", "utf8"));
 const DAILY = { total: 450, guests: 300, member: 50, guest: 30 };
 beforeEach(async () => {
   await system.exec("DELETE FROM daily_usage");
-  Object.assign(env, { AI_LIMIT: allow, RUN_LIMIT: allow, SAMPLE_DB: sample, SYSTEM_DB: system, AI_DAILY: DAILY, BETTER_AUTH_SECRET: "secret" });
+  Object.assign(env, { AI_LIMIT: allow, READ_LIMIT: allow, RUN_LIMIT: allow, SAMPLE_DB: sample, SYSTEM_DB: system, AI_DAILY: DAILY, BETTER_AUTH_SECRET: "secret" });
   vi.stubEnv("AI_BASE_URL", "https://ai.test/v1/");
   vi.stubEnv("AI_MODEL", "test");
   vi.spyOn(console, "error").mockImplementation(() => {});

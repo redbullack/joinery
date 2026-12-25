@@ -6,6 +6,7 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
+  "preview_urls": false, // 예전 버전이 다른 주소로 열려 있지 않게 한다.
   "assets": { "directory": "out", "not_found_handling": "404-page", "run_worker_first": ["/api/*"] },
   // 아래 두 가지의 id는 배포할 때 계정에서 찾아 채운다(scripts/deploy.ts).
   "d1_databases": [
@@ -17,6 +18,7 @@
     { "binding": "NEON_OWNER", "id": "local-owner" }
   ],
   "ratelimits": [
+    { "name": "READ_LIMIT", "namespace_id": "7406", "simple": { "limit": 120, "period": 60 } },
     { "name": "RUN_LIMIT", "namespace_id": "7401", "simple": { "limit": 30, "period": 60 } },
     { "name": "AI_LIMIT", "namespace_id": "7402", "simple": { "limit": 10, "period": 60 } },
     { "name": "SAVE_LIMIT", "namespace_id": "7403", "simple": { "limit": 20, "period": 60 } },

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { postJson } from "@/lib/format";
@@ -36,7 +37,7 @@ export function LoginForm({ available }: { available: Provider[] }) {
       ))}
       {available.length === 0 && <p>Sign-in is not set up here yet.</p>}
       {error && <p role="alert" className="text-sm text-accent">{error}</p>}
-      <p className="text-sm text-muted">Joinery keeps only your name and email. Your name appears on the queries you share. You can delete your account in the Library.</p>
+      <p className="text-sm text-muted">Joinery keeps only your name and email. Your name appears on the queries you share. You can delete your account in the Library. <Link href="/privacy" className="underline underline-offset-4 hover:text-ink">Privacy</Link></p>
     </div>
   );
 }
