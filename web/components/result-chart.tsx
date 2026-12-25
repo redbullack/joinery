@@ -8,7 +8,7 @@ import type { Cell } from "@/lib/source";
 import { MERGES, type ChartSettings, type Merge } from "@/lib/spec";
 
 const HEIGHT = 320;
-const MERGE_LABEL: Record<Merge, string> = { sum: "Sum", avg: "Average", min: "Minimum", max: "Maximum" };
+const MERGE_LABEL: Record<Merge, string> = { sum: "Sum", avg: "Average", min: "Minimum", max: "Maximum", count: "Count" };
 const colorOf = (index: number) => `var(--c${index + 1})`;
 
 type Props = { columns: OutputColumn[]; rows: Cell[][]; settings?: ChartSettings; onChange?: (settings: ChartSettings) => void };
@@ -70,7 +70,7 @@ function Bars({ axes, data }: { axes: Axes; data: ChartData }) {
   return (
     <figure>
       <figcaption className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
-        {axes.color ? data.series.map((item, index) => <Legend key={item.name} color={colorOf(index)}>{item.name}</Legend>) : <span className="text-muted">{axes.value.label}</span>}
+        {axes.color ? data.series.map((item, index) => <Legend key={item.name} color={colorOf(index)}>{item.name}</Legend>) : <span className="text-muted">{data.valueLabel}</span>}
       </figcaption>
       <ul className={`text-sm ${axes.color ? "space-y-4" : "space-y-2"}`}>
         {data.keys.map((key) => (
@@ -95,7 +95,7 @@ function Bars({ axes, data }: { axes: Axes; data: ChartData }) {
 }
 
 /** 값이 세로축에 놓인 선 또는 세로 막대. */
-function Plot({ axes, data: { keys, series } }: { axes: Axes; data: ChartData }) {
+function Plot({ axes, data: { keys, series, valueLabel } }: { axes: Axes; data: ChartData }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(700);
   const [active, setActive] = useState<number | null>(null);
@@ -143,7 +143,7 @@ function Plot({ axes, data: { keys, series } }: { axes: Axes; data: ChartData })
         ))}
       </figcaption>
       <div ref={box} onPointerMove={(event) => pick(event.clientX)} onPointerDown={(event) => pick(event.clientX)} onPointerLeave={() => setActive(null)}>
-        <svg width={width} height={HEIGHT} role="img" aria-label={`${axes.value.label} by ${axes.axis.label}`} className="block max-w-full text-[13px]">
+        <svg width={width} height={HEIGHT} role="img" aria-label={`${valueLabel} by ${axes.axis.label}`} className="block max-w-full text-[13px]">
           {bar && shown !== null && <rect x={x(shown) - band / 2} y={pad.top} width={band} height={HEIGHT - pad.top - pad.bottom} fill="var(--panel)" />}
           {ticks.map((tick) => (
             <g key={tick}>

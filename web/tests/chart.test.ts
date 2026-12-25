@@ -16,6 +16,11 @@ describe("차트 축", () => {
     expect(resolveAxes([amount])).toBeNull();
   });
 
+  it("시간은 직접 고를 때만 색으로 나눈다", () => {
+    expect(resolveAxes([month, region, amount], { x: "c2", y: "c3" })).toMatchObject({ color: null });
+    expect(resolveAxes([month, region, amount], { x: "c2", y: "c3", color: "c1" })).toMatchObject({ color: month });
+  });
+
   it("고른 축을 쓰고, 결과에 없는 열이면 다시 정한다", () => {
     expect(resolveAxes([region, amount, count], { x: "c2", y: "c4" })).toMatchObject({ x: region, y: count, horizontal: false });
     expect(resolveAxes([region, amount], { x: "c2", y: "c9" })).toMatchObject({ x: amount, y: region });
@@ -33,6 +38,14 @@ describe("차트 축", () => {
     expect(data({})).toMatchObject({ keys: ["2026-01", "2026-02"], merged: false, totalSeries: 2 });
     expect(data({ color: "none" })).toMatchObject({ merged: true, series: [{ points: new Map([["2026-02", 10], ["2026-01", 80]]) }] });
     expect(data({ color: "none", merge: "avg" }).series[0].points.get("2026-01")).toBe(40);
+  });
+
+  it("개수를 고르면 겹친 행을 세고, 겹친 곳이 없으면 값을 그대로 둔다", () => {
+    const rows = [["2026-02", "Seoul", 10], ["2026-01", "Seoul", 30], ["2026-01", "Busan", 50]];
+    const data = (settings: object) => chartData(rows, resolveAxes([month, region, amount], settings)!);
+    expect(data({ color: "none", merge: "count" })).toMatchObject({ valueLabel: "Count of 금액", series: [{ name: "Count of 금액", points: new Map([["2026-02", 1], ["2026-01", 2]]) }] });
+    expect(data({ merge: "count" })).toMatchObject({ merged: false, valueLabel: "금액" });
+    expect(data({ merge: "count" }).series.find((item) => item.name === "Busan")!.points.get("2026-01")).toBe(50);
   });
 });
 

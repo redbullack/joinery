@@ -17,7 +17,7 @@ export type Bucket = (typeof BUCKETS)[number];
 export const OPERATORS = ["eq", "neq", "gt", "gte", "lt", "lte", "contains", "like", "is_null", "not_null"] as const;
 export type Operator = (typeof OPERATORS)[number];
 
-export const MERGES = ["sum", "avg", "min", "max"] as const;
+export const MERGES = ["sum", "avg", "min", "max", "count"] as const;
 export type Merge = (typeof MERGES)[number];
 
 export const MAX_ROWS = 1000;

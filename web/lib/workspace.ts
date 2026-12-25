@@ -46,6 +46,7 @@ export function openSaved(saved: SavedQuery) {
   kept.set("spec", saved.spec);
   kept.set("existing", existing);
   kept.set("result", null);
+  kept.set("tab", 0); // 결과는 표부터 보여준다.
   storeWork(saved.spec, existing);
 }
 

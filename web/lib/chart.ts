@@ -34,7 +34,8 @@ export function resolveAxes(columns: OutputColumn[], settings: ChartSettings = {
   const horizontal = !y.numeric;
   const [axis, value] = horizontal ? [y, x] : [x, y];
   const colorOptions = groups.filter((column) => column !== axis);
-  const color = settings.color === "none" ? null : colorOptions.find((column) => column.id === settings.color) ?? colorOptions[0] ?? null;
+  // 시간은 값이 많아 색으로 나누면 대부분 잘린다. 직접 고를 때만 쓴다.
+  const color = settings.color === "none" ? null : colorOptions.find((column) => column.id === settings.color) ?? colorOptions.find((column) => !column.time) ?? null;
   return { x, y, axis, value, horizontal, color, colorOptions, mark: horizontal ? "bar" : settings.mark ?? (axis.time ? "line" : "bar"), merge: settings.merge ?? "sum" };
 }
 
@@ -46,13 +47,14 @@ export function moveAxis(axes: Axes, side: "x" | "y", column: ChartColumn): { x:
 }
 
 export type Series = { name: string; points: Map<string, number> };
-export type ChartData = { keys: string[]; totalKeys: number; series: Series[]; totalSeries: number; merged: boolean };
+export type ChartData = { keys: string[]; totalKeys: number; series: Series[]; totalSeries: number; merged: boolean; valueLabel: string };
 
 const MERGE: Record<Merge, (values: number[]) => number> = {
   sum: (values) => values.reduce((total, value) => total + value, 0),
   avg: (values) => values.reduce((total, value) => total + value, 0) / values.length,
   min: (values) => Math.min(...values),
   max: (values) => Math.max(...values),
+  count: (values) => values.length,
 };
 
 /** 같은 자리에 여러 행이 겹치면 고른 방법으로 하나로 합친다. 겹쳤는지도 알려 화면에서 밝힐 수 있게 한다. */
@@ -69,17 +71,22 @@ export function chartData(rows: Cell[][], { axis, value, color, mark, merge }: A
     if (row[value.index] !== null) points.set(key, [...(points.get(key) ?? []), Number(row[value.index])]);
   }
 
+  // 겹친 곳이 없으면 값을 그대로 그린다. 이때 개수를 세면 모두 1이 되어 값이 사라진다.
+  const merged = [...cells.values()].some((points) => [...points.values()].some((values) => values.length > 1));
+  const combine = merged ? MERGE[merge] : ([amount]: number[]) => amount;
+  const valueLabel = merged && merge === "count" ? `Count of ${value.label}` : value.label;
+
   const ordered = [...keys];
   if (axis.time) ordered.sort(([a], [b]) => (a < b ? -1 : 1));
   else if (axis.numeric && mark === "line") ordered.sort(([, a], [, b]) => Number(a) - Number(b));
   const continuous = axis.time || (axis.numeric && mark === "line");
   const shown = ordered.slice(0, continuous ? undefined : MAX_CATEGORIES).map(([key]) => key);
 
-  const series = [...cells].map(([name, points]) => ({ name, points: new Map([...points].map(([key, values]) => [key, MERGE[merge](values)])) }));
+  const series = [...cells].map(([name, points]) => ({ name: color ? name : valueLabel, points: new Map([...points].map(([key, values]) => [key, combine(values)])) }));
   const size = (item: Series) => [...item.points.values()].reduce((total, amount) => total + Math.abs(amount), 0);
   return {
     keys: shown, totalKeys: keys.size,
     series: series.sort((a, b) => size(b) - size(a)).slice(0, MAX_SERIES), totalSeries: series.length,
-    merged: [...cells.values()].some((points) => [...points.values()].some((values) => values.length > 1)),
+    merged, valueLabel,
   };
 }

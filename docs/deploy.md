@@ -21,6 +21,23 @@ npm run deploy
 
 `wrangler login`이 되지 않으면 환경 변수 `CLOUDFLARE_API_TOKEN`이 남아 있는지 확인한다.
 
+## GitHub에 올리면 자동으로 배포하기
+
+첫 배포를 PC에서 끝낸 뒤 Cloudflare의 `joinery` Worker에 저장소를 연결하고, **Settings > Build**를 다음과 같이 정한다.
+
+| 항목 | 값 |
+|---|---|
+| Production branch | `main` |
+| Root directory | `web` |
+| Build command | `npm test && npm run build` |
+| Deploy command | `npm run deploy:auto` |
+| 다른 브랜치 빌드 | 끔 |
+
+- 빌드 변수는 필요 없다. Node.js 버전은 `web/.node-version`을 따른다.
+- `deploy:auto`는 D1과 Hyperdrive의 id를 지금 공개 중인 버전에서 읽어 이어 쓴다. 찾지 못하면 올리지 않는다.
+- 비밀 값은 배포해도 그대로 남는다. 새로 넣거나 바꿀 때, DB를 새로 만들 때는 PC에서 `npm run deploy`를 쓴다.
+- 테이블 구조를 바꾸는 일은 두 명령 모두 하지 않는다. 이미 만든 D1은 `npx wrangler d1 execute`로 따로 바꾼다.
+
 ## Google, GitHub 로그인
 
 | 서비스 | 앱에 등록할 주소 |

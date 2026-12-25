@@ -18,8 +18,8 @@ export function SavedView({ saved, catalog }: { saved: SavedQuery; catalog: Cata
         <ShareControls id={saved.id} mine={saved.mine} visibility={saved.visibility} />
       </div>
       <Tabs active={tab} onActive={setTab} aside={`${saved.result.rows.length.toLocaleString("en-US")} rows`} tabs={[
-        { name: "Chart", content: <ResultChart columns={saved.result.columns} rows={saved.result.rows} settings={saved.spec.chart} /> },
         { name: "Table", content: <ResultGrid columns={saved.result.columns} rows={saved.result.rows} /> },
+        { name: "Chart", content: <ResultChart columns={saved.result.columns} rows={saved.result.rows} settings={saved.spec.chart} /> },
         { name: "SQL", content: <SqlView spec={saved.spec} catalog={catalog} /> },
       ]} />
       <section>
