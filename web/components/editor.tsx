@@ -8,7 +8,9 @@ import { formatCell } from "@/lib/format";
 import { runQuery } from "@/lib/run-query";
 import type { QueryResult } from "@/lib/saved";
 import { CATALOGS } from "@/lib/sample";
-import { emptySpec, querySpecSchema, SOURCE_IDS, type Catalog, type QuerySpec } from "@/lib/spec";
+import { emptySpec, SOURCE_IDS, type Catalog, type QuerySpec } from "@/lib/spec";
+import { exampleSpec } from "@/lib/example";
+import { pushHistory, readWork, storeWork, useKept, type Result, type Snapshot } from "@/lib/workspace";
 import { ms } from "@/lib/advice";
 import { Canvas } from "./canvas";
 import type { AiLimit } from "@/lib/ai-limit";
@@ -18,26 +20,23 @@ import { Performance } from "./performance";
 import { ResultChart } from "./result-chart";
 import { ResultGrid } from "./result-grid";
 import { Tabs } from "./result-tabs";
-import { SaveDialog, type Existing } from "./save-dialog";
+import { SaveDialog } from "./save-dialog";
 
-type Props = { initialSpec: QuerySpec; existing: Existing | null; signedIn: boolean; aiReady: boolean; aiLimit: AiLimit | null; turnstileKey: string | null };
+type Props = { signedIn: boolean; aiReady: boolean; aiLimit: AiLimit | null; turnstileKey: string | null };
 
-const STASH_KEY = "joinery-draft"; // 로그인하러 갔다 와도 만들던 노드를 잃지 않게 한다.
-const MAX_HISTORY = 50;
-
-type Result = QueryResult & { key: string };
-type Snapshot = { spec: QuerySpec; existing: Existing | null; result: Result | null };
-
-export function Editor({ initialSpec, existing: initialExisting, signedIn, aiReady, aiLimit: initialLimit, turnstileKey }: Props) {
-  const [spec, setSpec] = useState(initialSpec);
-  const [history, setHistory] = useState<Snapshot[]>([]);
-  const [existing, setExisting] = useState(initialExisting);
+export function Editor({ signedIn, aiReady, aiLimit: initialLimit, turnstileKey }: Props) {
+  const [stored] = useState(readWork);
+  const [spec, setSpec] = useKept("spec", () => stored?.spec ?? exampleSpec());
+  const [existing, setExisting] = useKept("existing", () => stored?.existing ?? null);
+  const [history, setHistory] = useKept<Snapshot[]>("history", () => []);
+  const [result, setResult] = useKept<Result | null>("result", () => null);
+  const [running, setRunning] = useKept("running", () => false);
+  const [tab, setTab] = useKept("tab", () => 0);
   const [fitKey, setFitKey] = useState("first");
-  const [result, setResult] = useState<Result | null>(null);
-  const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [aiLimit, setAiLimit] = useState(initialLimit); // 채팅과 성능 분석이 같은 몫을 쓰므로 한쪽에서 알게 되면 양쪽에 알린다.
   const latestRun = useRef(0);
+  useEffect(() => storeWork(spec, existing), [spec, existing]);
 
   const catalog = CATALOGS[spec.source];
   const key = resultKey(spec);
@@ -59,12 +58,12 @@ export function Editor({ initialSpec, existing: initialExisting, signedIn, aiRea
       if (number === latestRun.current) setError((reason as Error).message);
     }
     if (number === latestRun.current) setRunning(false);
-  }, []);
+  }, [setResult, setRunning]);
 
   const change = (update: (spec: QuerySpec) => QuerySpec) => {
     const next = update(spec);
     if (next === spec) return;
-    setHistory((current) => [...current, { spec, existing, result }].slice(-MAX_HISTORY));
+    setHistory((current) => pushHistory(current, { spec, existing, result }));
     setSpec(next);
   };
   const replace = (next: QuerySpec) => { change(() => next); setFitKey(crypto.randomUUID()); void run(next); };
@@ -92,24 +91,16 @@ export function Editor({ initialSpec, existing: initialExisting, signedIn, aiRea
   };
   const canRun = compiled.ok && !running;
 
-  // 처음 열 때 한 번: 로그인 전에 만들던 것이 있으면 되살리고 바로 실행한다.
+  // 화면을 열 때 보여줄 결과가 없거나, 실행하던 중에 화면을 떠났으면 실행한다.
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;
     started.current = true;
     queueMicrotask(() => {
-      let first = initialSpec;
-      const stash = sessionStorage.getItem(STASH_KEY);
-      if (stash && signedIn) {
-        sessionStorage.removeItem(STASH_KEY);
-        try {
-          const parsed = querySpecSchema.safeParse(JSON.parse(stash));
-          if (parsed.success) { first = parsed.data; setSpec(first); setFitKey("restored"); }
-        } catch { /* 읽을 수 없으면 무시한다. */ }
-      }
-      if (isComplete(first)) void run(first);
+      if ((!result || running) && isComplete(spec)) void run(spec);
+      else setRunning(false);
     });
-  }, [initialSpec, run, signedIn]);
+  }, [result, run, running, setRunning, spec]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -161,7 +152,7 @@ export function Editor({ initialSpec, existing: initialExisting, signedIn, aiRea
           <button type="button" className="button" title="Clears every node. Undo brings them back." onClick={clear} disabled={spec.tables.length === 0}>Reset</button>
           {signedIn
             ? <SaveDialog spec={spec} disabled={!compiled.ok} existing={existing} onSaved={setExisting} />
-            : <Link href="/login" className="button" onClick={() => sessionStorage.setItem(STASH_KEY, JSON.stringify(spec))}>Sign in to save</Link>}
+            : <Link href="/login" className="button">Sign in to save</Link>}
           <button type="button" className="button button-primary min-w-20" disabled={!canRun} title="Ctrl+Enter" onClick={() => void run(spec)}>{running ? "Running" : "Run"}</button>
         </div>
         <div className="relative h-[430px] shrink-0 border-b border-line">
@@ -174,7 +165,7 @@ export function Editor({ initialSpec, existing: initialExisting, signedIn, aiRea
           {!compiled.ok && <Notice>{compiled.message}</Notice>}
           {compiled.ok && compiled.warnings.map((warning) => <Notice key={warning}>{warning}</Notice>)}
           {error && <Notice alert>{error}</Notice>}
-          <Tabs
+          <Tabs active={tab} onActive={setTab}
             aside={result && <span aria-live="polite">{stale ? "The nodes have changed. Run again" : describeResult(result)}</span>}
             tabs={[
               { name: "Table", content: result ? <div className={stale ? "opacity-50" : ""}><ResultGrid columns={result.columns} rows={result.rows} /></div> : <Empty running={running} /> },

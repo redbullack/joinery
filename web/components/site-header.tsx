@@ -14,7 +14,7 @@ export function SiteHeader({ viewer }: { viewer: Viewer | null }) {
         Joinery
       </Link>
       <nav className="flex gap-4 text-sm">
-        <Link href="/" className="py-2 hover:underline">New query</Link>
+        <Link href="/" className="py-2 hover:underline">Editor</Link>
         <Link href="/library" className="py-2 hover:underline">Library</Link>
       </nav>
       <div className="ml-auto flex items-center gap-3 text-sm">

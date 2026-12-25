@@ -45,6 +45,13 @@ body {
   outline-offset: 2px;
 }
 
+.appear-late {
+  animation: appear 200ms 300ms both;
+}
+@keyframes appear {
+  from { opacity: 0; }
+}
+
 @layer components {
   .button {
     @apply inline-flex h-10 cursor-pointer items-center justify-center rounded-md border border-line px-3.5 text-sm font-medium hover:border-ink disabled:cursor-not-allowed disabled:opacity-45;

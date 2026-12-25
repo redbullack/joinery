@@ -130,7 +130,7 @@ function TableNode({ id, data: { table, chosen } }: NodeProps<TableNodeType>) {
             <Handle type="source" position={Position.Left} id={`${column.name}:left`} isConnectable={!readOnly} aria-label={`Link ${column.label} from the left`} />
             <label className={`nodrag flex items-center gap-2 px-3 py-1.5 ${readOnly ? "" : "cursor-pointer hover:bg-panel"}`}>
               <input type="checkbox" className="size-4 shrink-0" style={{ accentColor: color }} disabled={readOnly}
-                checked={chosen.includes(column.name)} onChange={() => onChange?.((spec) => toggleColumn(spec, id, column.name))} />
+                checked={chosen.includes(column.name)} onChange={() => onChange?.((spec) => toggleColumn(spec, id, column))} />
               <span className="min-w-0 flex-1 truncate" title={column.name}>{column.label}</span>
               <span className="text-xs text-muted">{column.unique ? "unique " : ""}{KIND_LABEL[column.kind]}</span>
             </label>

@@ -3,10 +3,12 @@
 import { useRef, useState } from "react";
 import { describeIndex, ms, pickBest, type Advice, type Trial } from "@/lib/advice";
 import type { AiLimit } from "@/lib/ai-limit";
+import { resultKey } from "@/lib/edit";
 import { isUnavailable, postJson, tableColor } from "@/lib/format";
 import type { Plan, PlanNode } from "@/lib/plan";
 import type { Catalog, QuerySpec } from "@/lib/spec";
 import { proveHuman } from "@/lib/turnstile";
+import { useKept } from "@/lib/workspace";
 import { AiLimitNotice } from "./ai-limit-notice";
 
 type Props = { spec: QuerySpec; catalog: Catalog };
@@ -17,27 +19,31 @@ const count = (rows: number) => `${rows.toLocaleString("en-US")} ${rows === 1 ? 
 export function Performance({ spec, catalog, aiReady, limit, onLimit, turnstileKey }: Props & { aiReady: boolean; limit: AiLimit | null; onLimit: (limit: AiLimit | null) => void; turnstileKey: string | null }) {
   const inBrowser = catalog.engine === "SQLite";
   const challenge = useRef<HTMLDivElement>(null);
-  const [plan, setPlan] = useState<Plan | null>(null);
+  // 다른 탭이나 화면에 다녀와도 잰 결과를 남긴다. 쿼리가 바뀌면 버린다.
+  const key = resultKey(spec);
+  const [measured, setMeasured] = useKept<{ key: string; plan: Plan | null; advice: Advice | null }>("performance", () => ({ key, plan: null, advice: null }));
+  const { plan, advice } = measured.key === key ? measured : { plan: null, advice: null };
+  const update = (change: { plan?: Plan; advice?: Advice | null }) => setMeasured((current) => ({ ...(current.key === key ? current : { key, plan: null, advice: null }), ...change }));
   const [steps, setSteps] = useState<string[]>([]);
-  const [advice, setAdvice] = useState<Advice | null>(null);
   const [busy, setBusy] = useState<"plan" | "advice" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const measure = async () => {
     setBusy("plan"); setError(null);
     try {
-      setPlan(await postJson<Plan>("/api/plan", { spec }).catch(async (reason) => {
+      const plan = await postJson<Plan>("/api/plan", { spec }).catch(async (reason) => {
         if (!inBrowser || !isUnavailable(reason)) throw reason;
         return (await import("@/lib/sandbox")).explainInBrowser(spec);
-      }));
+      });
+      update({ plan });
     } catch (reason) { setError((reason as Error).message); }
     setBusy(null);
   };
 
   const findAdvice = async () => {
-    setBusy("advice"); setError(null); setAdvice(null); setSteps([]);
+    setBusy("advice"); setError(null); update({ advice: null }); setSteps([]);
     const addStep = (step: string) => setSteps((current) => [...current, step]);
-    const finish = (found: Advice) => { setAdvice(found); if (aiReady) onLimit(found.limit ?? null); };
+    const finish = (found: Advice) => { update({ advice: found }); if (aiReady) onLimit(found.limit ?? null); };
     try {
       if (inBrowser) {
         const { adviseInBrowser } = await import("@/lib/sandbox");

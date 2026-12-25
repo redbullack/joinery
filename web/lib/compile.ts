@@ -1,4 +1,4 @@
-import { aggregatesFor, isTime, operatorsFor, AGGREGATE_LABEL, BUCKET_LABEL } from "./spec";
+import { aggregatesFor, isGrouped, isTime, operatorsFor, AGGREGATE_LABEL, BUCKET_LABEL } from "./spec";
 import type { Catalog, CatalogColumn, ColumnRef, QuerySpec, SpecColumn, SpecFilter, SpecJoin } from "./spec";
 
 /** 사용자에게 그대로 보여줄 수 있는 문제. */
@@ -28,12 +28,12 @@ export function compile(spec: QuerySpec, catalog: Catalog): Compiled {
   const output: OutputColumn[] = [];
   const select: string[] = [];
   const groups: string[] = [];
-  const hasAggregate = spec.columns.some((column) => column.aggregate);
+  const grouped = isGrouped(spec);
 
   spec.columns.forEach((column, index) => {
     const info = find(column);
     const expression = columnSql(column, info, sqlRef(column), engine);
-    if (hasAggregate && !column.aggregate) groups.push(expression);
+    if (grouped && !column.aggregate) groups.push(expression);
     select.push(`${expression} AS c${index + 1}`);
     output.push({
       id: column.id,
@@ -48,11 +48,13 @@ export function compile(spec: QuerySpec, catalog: Catalog): Compiled {
   const conditions = spec.filters.map((filter) => filterSql(filter, find(filter), sqlRef(filter), bind, engine));
   if (conditions.length > 0) lines.push(` WHERE ${conditions.join("\n   AND ")}`);
   if (groups.length > 0) lines.push(` GROUP BY ${groups.join(", ")}`);
-  if (spec.sort) {
-    const position = spec.columns.findIndex((column) => column.id === spec.sort!.column);
+  const order = spec.sort.map(({ column, direction }) => {
+    const position = spec.columns.findIndex((item) => item.id === column);
     if (position < 0) throw new SpecError("The sort column is not in the result.");
-    lines.push(` ORDER BY c${position + 1} ${spec.sort.direction === "desc" ? "DESC" : "ASC"}`);
-  }
+    return `c${position + 1} ${direction === "desc" ? "DESC" : "ASC"}`;
+  });
+  if (new Set(spec.sort.map((item) => item.column)).size !== order.length) throw new SpecError("The same column is sorted twice.");
+  if (order.length > 0) lines.push(` ORDER BY ${order.join(", ")}`);
   lines.push(` LIMIT ${spec.limit}`);
 
   return { sql: lines.join("\n"), values, output, warnings: fanOutWarnings(spec, find) };
@@ -207,7 +209,7 @@ function fanOutWarnings(spec: QuerySpec, find: (ref: ColumnRef) => CatalogColumn
     .filter((column) => (column.aggregate === "sum" || column.aggregate === "avg" || column.aggregate === "count") && repeats(column.table))
     .map((column) => {
       const { label } = find(column);
-      const advice = column.aggregate === "count" ? " To count items, use “Unique count” on the ID column." : "";
+      const advice = column.aggregate === "count" ? " To count items, use COUNT DISTINCT on the ID column." : "";
       return `${AGGREGATE_LABEL[column.aggregate!]} of ${label}: a linked table has several rows per item, so the same value may be counted more than once.${advice}`;
     });
 }

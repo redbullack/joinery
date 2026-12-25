@@ -26,13 +26,17 @@ export const MAX_ROWS = 1000;
 const chartSchema = z.object({ x: id, y: id, color: id, mark: z.enum(["line", "bar"]), merge: z.enum(MERGES) }).partial();
 export type ChartSettings = z.infer<typeof chartSchema>;
 
+/** 예전에는 정렬이 하나뿐이라 객체나 null로 저장했다. 그때 저장한 쿼리도 열리게 목록으로 바꾼다. */
+export const toList = (value: unknown) => (value == null ? [] : Array.isArray(value) ? value : [value]);
+
 export const querySpecSchema = z.object({
   source: z.enum(SOURCE_IDS),
   tables: z.array(z.object({ id, name, x: z.number(), y: z.number() })).max(8),
   joins: z.array(z.object({ id, from: columnRef, to: columnRef, type: z.enum(["inner", "left"]) })).max(12),
   columns: z.array(columnRef.extend({ id, aggregate: z.enum(AGGREGATES).optional(), bucket: z.enum(BUCKETS).optional() })).max(20),
   filters: z.array(columnRef.extend({ id, op: z.enum(OPERATORS), value: z.string().max(200) })).max(12),
-  sort: z.object({ column: id, direction: z.enum(["asc", "desc"]) }).nullable(),
+  sort: z.preprocess(toList, z.array(z.object({ column: id, direction: z.enum(["asc", "desc"]) })).max(20)),
+  grouped: z.boolean().optional(),
   limit: z.number().int().min(1).max(MAX_ROWS),
   chart: chartSchema.optional(),
 });
@@ -42,10 +46,11 @@ export type SpecTable = QuerySpec["tables"][number];
 export type SpecJoin = QuerySpec["joins"][number];
 export type SpecColumn = QuerySpec["columns"][number];
 export type SpecFilter = QuerySpec["filters"][number];
+export type SpecSort = QuerySpec["sort"][number];
 export type ColumnRef = z.infer<typeof columnRef>;
 
 export const emptySpec = (source: SourceId): QuerySpec =>
-  ({ source, tables: [], joins: [], columns: [], filters: [], sort: null, limit: 100 });
+  ({ source, tables: [], joins: [], columns: [], filters: [], sort: [], limit: 100 });
 
 export type ColumnKind = "number" | "text" | "date" | "datetime";
 export type CatalogColumn = {
@@ -69,6 +74,14 @@ export const OPERATOR_LABEL: Record<Operator, string> = {
   eq: "=", neq: "<>", gt: ">", gte: ">=", lt: "<", lte: "<=",
   like: "LIKE", contains: "LIKE %…%", is_null: "IS NULL", not_null: "IS NOT NULL",
 };
+
+/** 화면에서 고르는 이름. SQL과 같게 적는다. */
+export const AGGREGATE_SQL: Record<Aggregate, string> = {
+  count: "COUNT", count_distinct: "COUNT DISTINCT", sum: "SUM", avg: "AVG", min: "MIN", max: "MAX",
+};
+
+/** 집계를 하나라도 쓰면 나머지 열로 묶어야 한다. 켜지 않았더라도 묶는 쿼리로 본다. */
+export const isGrouped = (spec: QuerySpec) => Boolean(spec.grouped) || spec.columns.some((column) => column.aggregate);
 
 export const isTime = (kind: ColumnKind) => kind === "date" || kind === "datetime";
 

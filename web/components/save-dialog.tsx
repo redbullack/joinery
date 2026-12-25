@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { postJson } from "@/lib/format";
 import type { QuerySpec } from "@/lib/spec";
+import type { Existing } from "@/lib/workspace";
 import { VISIBILITIES, VISIBILITY_LABEL, type Visibility } from "@/lib/visibility";
 
-export type Existing = { id: string; title: string; visibility: Visibility };
 
 export function SaveDialog({ spec, disabled, existing, onSaved }: { spec: QuerySpec; disabled: boolean; existing: Existing | null; onSaved: (saved: Existing) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);

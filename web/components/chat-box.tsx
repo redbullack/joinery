@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { AiLimit } from "@/lib/ai-limit";
 import { postJson, type RequestError } from "@/lib/format";
 import type { QuerySpec } from "@/lib/spec";
+import { useKept } from "@/lib/workspace";
 import { AiLimitNotice } from "./ai-limit-notice";
 
 const EXAMPLES = ["Monthly sales", "Sales by category in 2026", "Top 5 regions by number of orders", "Average satisfaction by team"];
@@ -16,15 +17,15 @@ type Props = { spec: QuerySpec; aiReady: boolean; limit: AiLimit | null; onLimit
 /** 문장으로 노드를 만든다. 만든 뒤에도 노드를 직접 고칠 수 있다. */
 export function ChatBox({ spec, aiReady, limit, onLimit, onDraft }: Props) {
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [entries, setEntries] = useState<Entry[]>([]);
+  const [pending, setPending] = useState<string | null>(null);
+  const busy = pending !== null;
+  const [entries, setEntries] = useKept<Entry[]>("chat", () => []);
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [entries, busy]); // 새 답이 아래에 가려지지 않게 한다.
 
   const ask = async (message: string) => {
     if (!message.trim() || busy) return;
-    setBusy(true); setText("");
-    setEntries((current) => [...current, { from: "me" as const, text: message }].slice(-6));
+    setPending(message); setText("");
     let answer: Entry;
     try {
       const draft = await postJson<{ by: "ai" | "rules"; spec: QuerySpec; notice: string | null; limit: AiLimit | null }>("/api/draft", { message, spec });
@@ -37,8 +38,8 @@ export function ChatBox({ spec, aiReady, limit, onLimit, onDraft }: Props) {
       answer = { from: "app", text: message };
       if (reached) onLimit(reached);
     }
-    setEntries((current) => [...current, answer].slice(-6));
-    setBusy(false);
+    setEntries((current) => [...current, { from: "me" as const, text: message }, answer].slice(-6)); // 답과 함께 남겨, 기다리다 화면을 옮겨도 질문만 남지 않게 한다.
+    setPending(null);
   };
   const submit = (event: FormEvent) => { event.preventDefault(); void ask(text); };
 
@@ -47,7 +48,7 @@ export function ChatBox({ spec, aiReady, limit, onLimit, onDraft }: Props) {
       <h2 className="text-base font-semibold">Describe it</h2>
       <p className="mt-1 text-muted">{aiReady ? "Say what you want to see and AI places the nodes." : "Name a value and a grouping, like “monthly sales”, to place the nodes."}</p>
       {limit && <AiLimitNotice limit={limit}>Built-in rules read your request for now, so keep it short, like “monthly sales”.</AiLimitNotice>}
-      {entries.length > 0 && (
+      {(entries.length > 0 || busy) && (
         <ol ref={list} aria-live="polite" className="mt-3 max-h-52 space-y-2 overflow-y-auto">
           {entries.map((entry, index) => (
             <li key={index} className={entry.from === "me" ? "ml-6 w-fit rounded-lg bg-ink px-3 py-1.5 text-page" : "mr-4 text-muted"}>
@@ -55,6 +56,7 @@ export function ChatBox({ spec, aiReady, limit, onLimit, onDraft }: Props) {
               {entry.by && <span className={`mt-0.5 block text-xs font-medium ${entry.by === "ai" ? "text-accent" : ""}`}>{BY_LABEL[entry.by]}</span>}
             </li>
           ))}
+          {busy && <li className="ml-6 w-fit rounded-lg bg-ink px-3 py-1.5 text-page">{pending}</li>}
           {busy && (
             <li className="flex w-fit gap-1 rounded-lg bg-panel px-3 py-2.5">
               <span className="sr-only">Creating</span>

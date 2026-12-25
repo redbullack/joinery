@@ -1,5 +1,5 @@
 import { foreignEdges } from "./draft";
-import type { Catalog, QuerySpec, SpecColumn, SpecJoin } from "./spec";
+import { isGrouped, type Catalog, type CatalogColumn, type QuerySpec, type SpecColumn, type SpecJoin } from "./spec";
 
 /** 화면에서 노드를 바꾸는 동작. 관련된 항목을 함께 정리해 항상 앞뒤가 맞는 구성을 돌려준다. */
 
@@ -30,20 +30,41 @@ export function removeTable(spec: QuerySpec, tableId: string): QuerySpec {
     joins: spec.joins.filter((join) => join.from.table !== tableId && join.to.table !== tableId),
     columns,
     filters: spec.filters.filter((filter) => filter.table !== tableId),
-    sort: spec.sort && columns.some((column) => column.id === spec.sort!.column) ? spec.sort : null,
+    sort: spec.sort.filter((item) => columns.some((column) => column.id === item.column)),
     chart: keepAxes(spec, columns),
   };
 }
 
-export function toggleColumn(spec: QuerySpec, table: string, column: string): QuerySpec {
-  const existing = spec.columns.filter((item) => item.table === table && item.column === column);
-  if (existing.length === 0) return { ...spec, columns: [...spec.columns, { id: nextId("c", spec.columns), table, column }] };
+/** 더할 수 있는 숫자인지. 번호는 숫자여도 더할 뜻이 없다. */
+const isAmount = (info: CatalogColumn) => info.kind === "number" && !info.unique && !info.references;
+
+/** GROUP BY를 켜면 숫자 열은 합계로 시작한다. 숫자로 묶으면 행이 거의 줄지 않기 때문이다. 끄면 집계를 뺀다. */
+export const setGrouped = (spec: QuerySpec, grouped: boolean, infoOf: (column: SpecColumn) => CatalogColumn | undefined): QuerySpec => ({
+  ...spec, grouped,
+  columns: spec.columns.map((column) => {
+    if (!grouped) return { ...column, aggregate: undefined };
+    const info = infoOf(column);
+    return info && isAmount(info) && !column.aggregate ? { ...column, aggregate: "sum" } : column;
+  }),
+});
+
+/** 이미 고른 열도 다른 방법으로 한 번 더 계산할 수 있게 새 열로 넣는다. */
+export const addCalculation = (spec: QuerySpec, table: string, info: CatalogColumn): QuerySpec =>
+  ({ ...spec, grouped: true, columns: [...spec.columns, { id: nextId("c", spec.columns), table, column: info.name, aggregate: isAmount(info) ? "sum" : "count" }] });
+
+export const moveItem = <Item>(items: Item[], from: number, to: number) => items.toSpliced(from, 1).toSpliced(to, 0, items[from]);
+
+export function toggleColumn(spec: QuerySpec, table: string, info: CatalogColumn): QuerySpec {
+  const existing = spec.columns.filter((item) => item.table === table && item.column === info.name);
+  if (existing.length === 0) return {
+    ...spec, columns: [...spec.columns, { id: nextId("c", spec.columns), table, column: info.name, ...(isGrouped(spec) && isAmount(info) && { aggregate: "sum" as const }) }],
+  };
   return existing.reduce((current, item) => removeColumn(current, item.id), spec);
 }
 
 export function removeColumn(spec: QuerySpec, id: string): QuerySpec {
   const columns = spec.columns.filter((column) => column.id !== id);
-  return { ...spec, columns, sort: spec.sort?.column === id ? null : spec.sort, chart: keepAxes(spec, columns) };
+  return { ...spec, columns, sort: spec.sort.filter((item) => item.column !== id), chart: keepAxes(spec, columns) };
 }
 
 /** 뺀 열의 번호는 다음 열이 다시 쓴다. 차트에 그 번호가 남으면 엉뚱한 열이 축에 놓이므로 함께 지운다. */

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Canvas } from "@/components/canvas";
 import { SqlView } from "@/components/editor";
 import { ResultChart } from "@/components/result-chart";
@@ -8,6 +9,7 @@ import type { SavedQuery } from "@/lib/saved";
 import type { Catalog } from "@/lib/spec";
 
 export function SavedView({ saved, catalog }: { saved: SavedQuery; catalog: Catalog }) {
+  const [tab, setTab] = useState(0);
   return (
     <main className="mx-auto w-full max-w-6xl space-y-8 px-4 py-10">
       <div className="space-y-4">
@@ -15,7 +17,7 @@ export function SavedView({ saved, catalog }: { saved: SavedQuery; catalog: Cata
         <p className="text-muted">Saved by {saved.owner} on {saved.updatedAt}, using {catalog.title} ({catalog.engine}).</p>
         <ShareControls id={saved.id} mine={saved.mine} visibility={saved.visibility} />
       </div>
-      <Tabs initial={0} aside={`${saved.result.rows.length.toLocaleString("en-US")} rows`} tabs={[
+      <Tabs active={tab} onActive={setTab} aside={`${saved.result.rows.length.toLocaleString("en-US")} rows`} tabs={[
         { name: "Chart", content: <ResultChart columns={saved.result.columns} rows={saved.result.rows} settings={saved.spec.chart} /> },
         { name: "Table", content: <ResultGrid columns={saved.result.columns} rows={saved.result.rows} /> },
         { name: "SQL", content: <SqlView spec={saved.spec} catalog={catalog} /> },

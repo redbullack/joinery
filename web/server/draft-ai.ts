@@ -14,15 +14,16 @@ const describeCurrent = (spec: QuerySpec) => {
   return JSON.stringify({
     columns: spec.columns.map(({ table, column, aggregate, bucket }) => ({ table: nameOf(table), column, aggregate, bucket })),
     filters: spec.filters.map(({ table, column, op, value }) => ({ table: nameOf(table), column, op, value })),
+    sort: spec.sort.map(({ column, direction }) => ({ index: spec.columns.findIndex((item) => item.id === column), direction })),
     limit: spec.limit,
   });
 };
 
 const INSTRUCTIONS = `Turn the user's request into a data query. The request may be in English or Korean. Use only tables and columns from the catalog below.
 Answer with one JSON object only:
-{"columns":[{"table":"","column":"","aggregate":null|"count"|"count_distinct"|"sum"|"avg"|"min"|"max","bucket":null|"day"|"month"|"year"}],"filters":[{"table":"","column":"","op":"eq|neq|gt|gte|lt|lte|contains|like|is_null|not_null","value":""}],"sort":{"index":0,"direction":"asc|desc"}|null,"limit":100}
+{"columns":[{"table":"","column":"","aggregate":null|"count"|"count_distinct"|"sum"|"avg"|"min"|"max","bucket":null|"day"|"month"|"year"}],"filters":[{"table":"","column":"","op":"eq|neq|gt|gte|lt|lte|contains|like|is_null|not_null","value":""}],"sort":[{"index":0,"direction":"asc|desc"}],"limit":100}
 - Do not write joins. The program decides them. Tables that are not connected by links cannot be used together.
-- Put grouping columns first and calculated columns after them. sort.index is a 0-based position in columns.
+- Put grouping columns first and calculated columns after them. sort lists the columns to order by, first priority first, and may be empty. index is a 0-based position in columns.
 - Count the rows of a table with count_distinct on its id column.
 - Write dates as YYYY-MM-DD. lte includes the whole day.
 - Put % and _ in the value of like yourself. Use contains for a plain substring.

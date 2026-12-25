@@ -1,18 +1,18 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { postJson } from "@/lib/format";
+import { forgetWork } from "@/lib/workspace";
 
 export function DeleteAccount() {
-  const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const remove = async () => {
     try {
       await postJson("/api/account", {}, "DELETE");
       await postJson("/api/auth/sign-out", {}).catch(() => {}); // 계정은 이미 지워졌고, 브라우저에 남은 쿠키를 치운다.
-      router.push("/");
+      forgetWork();
+      window.location.replace("/");
     } catch (reason) { setError((reason as Error).message); }
   };
   return (

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AGGREGATES, BUCKETS, MAX_ROWS, OPERATORS, isTime, type Catalog, type CatalogColumn, type CatalogTable, type QuerySpec, type SpecJoin } from "./spec";
+import { AGGREGATES, BUCKETS, MAX_ROWS, OPERATORS, isTime, toList, type Catalog, type CatalogColumn, type CatalogTable, type QuerySpec, type SpecJoin } from "./spec";
 import { SpecError } from "./compile";
 
 /** 챗봇이 만드는 초안. 노드 번호와 조인은 없다. 조인은 외래 키를 따라 코드가 정한다. */
@@ -9,7 +9,7 @@ export const draftSchema = z.object({
     aggregate: z.enum(AGGREGATES).nullish(), bucket: z.enum(BUCKETS).nullish(),
   })).min(1).max(12),
   filters: z.array(z.object({ table: z.string(), column: z.string(), op: z.enum(OPERATORS), value: z.coerce.string().max(200).nullish() })).max(8).default([]),
-  sort: z.object({ index: z.number().int().min(0), direction: z.enum(["asc", "desc"]) }).nullish(),
+  sort: z.preprocess(toList, z.array(z.object({ index: z.number().int().min(0), direction: z.enum(["asc", "desc"]) })).max(12)),
   limit: z.number().int().min(1).max(MAX_ROWS).nullish(),
 });
 export type Draft = z.infer<typeof draftSchema>;
@@ -51,7 +51,8 @@ export function assemble(draft: Draft, catalog: Catalog): QuerySpec {
     joins,
     columns,
     filters: draft.filters.map((item, index) => ({ id: `f${index + 1}`, table: idOf(item.table), column: item.column, op: item.op, value: item.value ?? "" })),
-    sort: draft.sort && columns[draft.sort.index] ? { column: columns[draft.sort.index].id, direction: draft.sort.direction } : null,
+    sort: draft.sort.filter(({ index }, position) => columns[index] && draft.sort.findIndex((item) => item.index === index) === position)
+      .map(({ index, direction }) => ({ column: columns[index].id, direction })),
     limit: draft.limit ?? 100,
   };
 }
@@ -206,7 +207,7 @@ function interpret(text: string, tables: CatalogTable[], catalog: Catalog): { dr
     score,
     draft: {
       columns, filters,
-      sort: ranked ? { index: columns.findIndex((column) => column.aggregate), direction: ascending ? "asc" : "desc" } : bucket ? { index: 0, direction: "asc" } : null,
+      sort: ranked ? [{ index: columns.findIndex((column) => column.aggregate), direction: ascending ? "asc" : "desc" }] : bucket ? [{ index: 0, direction: "asc" }] : [],
       limit: top ? Math.min(Math.max(Number(top[1]), 1), MAX_ROWS) : null,
     },
   };

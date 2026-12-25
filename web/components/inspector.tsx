@@ -1,33 +1,33 @@
 "use client";
 
-import { nextId, removeColumn } from "@/lib/edit";
+import { outputLabel } from "@/lib/compile";
+import { addCalculation, moveItem, nextId, removeColumn, setGrouped } from "@/lib/edit";
 import { tableColor } from "@/lib/format";
 import {
-  aggregatesFor, AGGREGATE_LABEL, BUCKETS, BUCKET_LABEL, isTime, MAX_ROWS, needsValue, operatorsFor, OPERATOR_LABEL,
-  type Aggregate, type Bucket, type Catalog, type ColumnRef, type Operator, type QuerySpec, type SpecColumn, type SpecFilter,
+  aggregatesFor, AGGREGATES, AGGREGATE_SQL, BUCKETS, BUCKET_LABEL, isGrouped, isTime, MAX_ROWS, needsValue, operatorsFor, OPERATOR_LABEL,
+  type Catalog, type ColumnRef, type Operator, type QuerySpec, type SpecColumn, type SpecFilter, type SpecSort,
 } from "@/lib/spec";
+import { SortableList } from "./sortable-list";
 
 const LIKE_EXAMPLE = { text: "e.g. Cord%", number: "e.g. 10%", time: "e.g. 2026-02%" };
 
 type Props = { spec: QuerySpec; catalog: Catalog; onChange: (change: (spec: QuerySpec) => QuerySpec) => void };
 
-const SORT_LABEL = { time: { desc: "Newest first", asc: "Oldest first" }, value: { desc: "High to low", asc: "Low to high" } };
-
 export function Inspector({ spec, catalog, onChange }: Props) {
   const tableOf = (id: string) => catalog.tables.find((table) => table.name === spec.tables.find((item) => item.id === id)?.name);
   const infoOf = (ref: ColumnRef) => tableOf(ref.table)?.columns.find((column) => column.name === ref.column);
 
-  const editColumn = (id: string, change: Partial<SpecColumn>) =>
-    onChange((current) => ({ ...current, columns: current.columns.map((column) => (column.id === id ? { ...column, ...change } : column)) }));
   const editFilter = (id: string, change: Partial<SpecFilter>) =>
     onChange((current) => ({ ...current, filters: current.filters.map((filter) => (filter.id === id ? { ...filter, ...change } : filter)) }));
-  const moveUp = (index: number) =>
-    onChange((current) => ({ ...current, columns: current.columns.toSpliced(index - 1, 2, current.columns[index], current.columns[index - 1]) }));
-  const cycleSort = (id: string) =>
-    onChange((current) => ({
-      ...current,
-      sort: current.sort?.column !== id ? { column: id, direction: "desc" } : current.sort.direction === "desc" ? { column: id, direction: "asc" } : null,
-    }));
+  const editSort = (update: (sort: SpecSort[]) => SpecSort[]) => onChange((current) => ({ ...current, sort: update(current.sort) }));
+  const grouped = isGrouped(spec);
+  const named = (column: SpecColumn) => { const info = infoOf(column); return info ? outputLabel(column, info) : column.column; };
+  const keys = spec.columns.filter((column) => !column.aggregate);
+  const unsorted = spec.columns.filter((column) => !spec.sort.some((item) => item.column === column.id));
+  const addSort = (id: string) => {
+    const column = spec.columns.find((item) => item.id === id);
+    if (column) editSort((sort) => [...sort, { column: id, direction: column.aggregate ? "desc" : "asc" }]); // 집계한 값은 큰 것부터 보는 일이 많다.
+  };
 
   const addFilter = (value: string) => {
     const [table, column] = value.split(".");
@@ -44,39 +44,87 @@ export function Inspector({ spec, catalog, onChange }: Props) {
       <section>
         <h2 className="text-base font-semibold">Columns</h2>
         {spec.columns.length === 0 && <p className="mt-2 text-muted">Columns you check on a table node appear here.</p>}
-        <ul className="mt-2 space-y-2">
-          {spec.columns.map((column, index) => {
+        <label className="mt-2 flex cursor-pointer items-center gap-2.5 rounded-md bg-panel px-3 py-2.5">
+          <input type="checkbox" role="switch" className="peer sr-only" checked={grouped} disabled={spec.columns.length === 0}
+            onChange={(event) => { const on = event.target.checked; onChange((current) => setGrouped(current, on, infoOf)); }} />
+          <span aria-hidden className="relative h-5 w-9 shrink-0 rounded-full bg-muted transition-colors after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-page after:transition-transform peer-checked:bg-accent peer-checked:after:translate-x-4 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent peer-disabled:opacity-45" />
+          <span className="font-mono text-xs font-semibold">GROUP BY</span>
+        </label>
+        {spec.columns.length > 0 && (
+          <p className="mt-2 text-xs text-muted">
+            {!grouped ? "Turn on to use COUNT, SUM, AVG, MIN, and MAX."
+              : keys.length === 0 ? "Every column is calculated, so the result is one row."
+              : `One row for each ${keys.map(named).join(" + ")}.`}
+          </p>
+        )}
+        <SortableList items={spec.columns} labelOf={named} onMove={(from, to) => onChange((current) => ({ ...current, columns: moveItem(current.columns, from, to) }))}>
+          {(column, _, handle) => {
             const info = infoOf(column);
             if (!info) return null;
-            const sort = spec.sort?.column === column.id ? spec.sort.direction : null;
-            const value = column.aggregate ?? column.bucket ?? "";
+            const buckets = isTime(info.kind) ? BUCKETS : [];
             return (
-              <li key={column.id} className="rounded-md border border-line p-2">
-                <div className="flex items-center gap-2">
+              <>
+                <div className="flex items-center gap-1.5">
+                  {handle}
                   <span className="size-3 shrink-0 rounded-sm" style={{ background: tableColor(column.table) }} />
                   <span className="min-w-0 flex-1 truncate font-medium">{info.label}</span>
-                  {index > 0 && <IconButton label={`Move ${info.label} up`} onClick={() => moveUp(index)}>↑</IconButton>}
                   <IconButton label={`Remove ${info.label}`} onClick={() => onChange((current) => removeColumn(current, column.id))}>×</IconButton>
                 </div>
-                <div className="mt-2 flex gap-2">
-                  <select aria-label={`Summarize ${info.label}`} className="field" value={value}
+                {(grouped || buckets.length > 0) && (
+                  <select aria-label={`How to show ${info.label}`} className="field mt-2" value={column.aggregate ?? column.bucket ?? ""}
                     onChange={(event) => {
                       const next = event.target.value;
-                      const bucket = BUCKETS.find((item) => item === next) as Bucket | undefined;
-                      editColumn(column.id, { bucket, aggregate: bucket || !next ? undefined : (next as Aggregate) });
+                      const bucket = BUCKETS.find((item) => item === next);
+                      // 집계를 모두 빼도 GROUP BY가 저절로 꺼지지 않게 함께 적는다.
+                      onChange((current) => ({
+                        ...current, grouped: isGrouped(current),
+                        columns: current.columns.map((item) => (item.id === column.id ? { ...item, bucket, aggregate: AGGREGATES.find((aggregate) => aggregate === next) } : item)),
+                      }));
                     }}>
-                    <option value="">As is</option>
-                    {isTime(info.kind) && BUCKETS.map((bucket) => <option key={bucket} value={bucket}>{BUCKET_LABEL[bucket]}</option>)}
-                    {aggregatesFor(info.kind).map((aggregate) => <option key={aggregate} value={aggregate}>{AGGREGATE_LABEL[aggregate]}</option>)}
+                    <option value="">{grouped ? "GROUP BY" : "As is"}</option>
+                    {buckets.map((bucket) => <option key={bucket} value={bucket}>{grouped ? `GROUP BY ${BUCKET_LABEL[bucket].toLowerCase()}` : BUCKET_LABEL[bucket]}</option>)}
+                    {grouped && aggregatesFor(info.kind).map((aggregate) => <option key={aggregate} value={aggregate}>{AGGREGATE_SQL[aggregate]}</option>)}
                   </select>
-                  <button type="button" onClick={() => cycleSort(column.id)} className={`button shrink-0 ${sort ? "border-ink" : "text-muted"}`}>
-                    {sort ? SORT_LABEL[isTime(info.kind) ? "time" : "value"][sort] : "Sort"}
-                  </button>
-                </div>
-              </li>
+                )}
+              </>
             );
-          })}
-        </ul>
+          }}
+        </SortableList>
+        {grouped && (
+          <select aria-label="Add a calculation" className="field mt-2" value="" disabled={spec.columns.length >= 20}
+            onChange={(event) => {
+              const [table, column] = event.target.value.split(".");
+              const info = infoOf({ table, column });
+              if (info) onChange((current) => addCalculation(current, table, info));
+            }}>
+            <option value="">Add a calculation</option>
+            <ColumnOptions spec={spec} catalog={catalog} />
+          </select>
+        )}
+      </section>
+
+      <section>
+        <h2 className="text-base font-semibold">Sort</h2>
+        {spec.sort.length > 1 && <p className="mt-1 text-xs text-muted">Sorted from the top down. Drag to change the priority.</p>}
+        <SortableList items={spec.sort.map((item) => ({ ...item, id: item.column }))} labelOf={({ column }) => named(spec.columns.find((item) => item.id === column)!)} onMove={(from, to) => editSort((sort) => moveItem(sort, from, to))}>
+          {({ column: id, direction }, index, handle) => {
+            const label = named(spec.columns.find((item) => item.id === id)!);
+            return (
+              <div className="flex items-center gap-1.5">
+                {handle}
+                <span className="w-4 shrink-0 text-center font-semibold tabular-nums">{index + 1}</span>
+                <span className="min-w-0 flex-1 font-medium wrap-break-word">{label}</span>
+                <button type="button" aria-label={`Sort ${label}: ${direction === "asc" ? "ascending" : "descending"}. Click to reverse`} className="h-7 shrink-0 cursor-pointer rounded border border-line px-2 font-mono text-xs hover:border-ink"
+                  onClick={() => editSort((sort) => sort.map((item) => (item.column === id ? { ...item, direction: direction === "asc" ? "desc" : "asc" } : item)))}>{direction === "asc" ? "ASC ↑" : "DESC ↓"}</button>
+                <IconButton label={`Stop sorting by ${label}`} onClick={() => editSort((sort) => sort.filter((item) => item.column !== id))}>×</IconButton>
+              </div>
+            );
+          }}
+        </SortableList>
+        <select aria-label="Add a sort column" className="field mt-2" value="" disabled={unsorted.length === 0} onChange={(event) => addSort(event.target.value)}>
+          <option value="">Add a sort column</option>
+          {unsorted.map((column) => <option key={column.id} value={column.id}>{named(column)}</option>)}
+        </select>
       </section>
 
       <section>
@@ -114,11 +162,7 @@ export function Inspector({ spec, catalog, onChange }: Props) {
         </ul>
         <select aria-label="Add a filter" className="field mt-2" value="" disabled={spec.tables.length === 0 || spec.filters.length >= 12} onChange={(event) => addFilter(event.target.value)}>
           <option value="">Add a filter</option>
-          {spec.tables.map((node) => (
-            <optgroup key={node.id} label={tableOf(node.id)?.label ?? node.name}>
-              {tableOf(node.id)?.columns.map((column) => <option key={column.name} value={`${node.id}.${column.name}`}>{column.label}</option>)}
-            </optgroup>
-          ))}
+          <ColumnOptions spec={spec} catalog={catalog} />
         </select>
       </section>
 
@@ -132,6 +176,18 @@ export function Inspector({ spec, catalog, onChange }: Props) {
       </section>
     </div>
   );
+}
+
+/** 놓인 테이블의 열을 테이블별로 묶은 선택지. */
+function ColumnOptions({ spec, catalog }: Pick<Props, "spec" | "catalog">) {
+  return spec.tables.map((node) => {
+    const table = catalog.tables.find((item) => item.name === node.name);
+    return (
+      <optgroup key={node.id} label={table?.label ?? node.name}>
+        {table?.columns.map((column) => <option key={column.name} value={`${node.id}.${column.name}`}>{column.label}</option>)}
+      </optgroup>
+    );
+  });
 }
 
 function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: string }) {

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { postJson } from "@/lib/format";
+import { syncExisting } from "@/lib/workspace";
 import { VISIBILITIES, VISIBILITY_LABEL, type Visibility } from "@/lib/visibility";
 
 export function ShareControls({ id, mine, visibility: initial }: { id: string; mine: boolean; visibility: Visibility }) {
@@ -16,12 +17,20 @@ export function ShareControls({ id, mine, visibility: initial }: { id: string; m
     try { setMessage(await work()); } catch (error) { setMessage((error as Error).message); }
   };
 
+  /** 고른 것을 먼저 보여주고, 저장하지 못하면 되돌린다. */
+  const changeVisibility = (next: Visibility) => act(async () => {
+    setVisibility(next);
+    try { await postJson(`/api/queries/${id}`, { visibility: next }, "PATCH"); } catch (error) { setVisibility(visibility); throw error; }
+    syncExisting(id, next);
+    return `Saved: ${VISIBILITY_LABEL[next]}`;
+  });
+
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Link href={`/?from=${id}`} className="button button-primary">{mine ? "Continue editing" : "Edit a copy"}</Link>
       {mine && (
         <select aria-label="Who can see it" className="field w-auto" value={visibility}
-          onChange={(event) => act(async () => { await postJson(`/api/queries/${id}`, { visibility: event.target.value }, "PATCH"); setVisibility(event.target.value as Visibility); return "Visibility updated"; })}>
+          onChange={(event) => void changeVisibility(event.target.value as Visibility)}>
           {VISIBILITIES.map((value) => <option key={value} value={value}>{VISIBILITY_LABEL[value]}</option>)}
         </select>
       )}
@@ -30,7 +39,7 @@ export function ShareControls({ id, mine, visibility: initial }: { id: string; m
       )}
       {mine && (confirming ? (
         <>
-          <button type="button" className="button border-accent text-accent" onClick={() => act(async () => { await postJson(`/api/queries/${id}`, {}, "DELETE"); router.push("/library"); router.refresh(); return null; })}>Delete for good</button>
+          <button type="button" className="button border-accent text-accent" onClick={() => act(async () => { await postJson(`/api/queries/${id}`, {}, "DELETE"); syncExisting(id, null); router.push("/library"); return null; })}>Delete for good</button>
           <button type="button" className="button" onClick={() => setConfirming(false)}>Cancel</button>
         </>
       ) : <button type="button" className="button" onClick={() => setConfirming(true)}>Delete</button>)}

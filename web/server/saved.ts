@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import type { QueryResult, SavedQuery, SavedSummary } from "@/lib/saved";
-import type { QuerySpec } from "@/lib/spec";
+import { querySpecSchema, type QuerySpec } from "@/lib/spec";
 import type { Visibility } from "@/lib/visibility";
 import { HttpError } from "./http-error";
 
@@ -26,7 +26,7 @@ export async function getSaved(id: string, viewerId: string | null): Promise<Sav
       FROM saved_query q JOIN "user" u ON u.id = q.owner_id
      WHERE q.id = ?1 AND (q.visibility <> 'private' OR q.owner_id = ?2)`,
   ).bind(id, viewerId).first<Omit<SavedQuery, "spec" | "result" | "mine"> & { spec: string; result: string; mine: number }>();
-  return row && { ...row, mine: row.mine === 1, spec: JSON.parse(row.spec) as QuerySpec, result: JSON.parse(row.result) as QueryResult };
+  return row && { ...row, mine: row.mine === 1, spec: querySpecSchema.parse(JSON.parse(row.spec)), result: JSON.parse(row.result) as QueryResult };
 }
 
 export async function createSaved(ownerId: string, title: string, visibility: Visibility, spec: QuerySpec, result: QueryResult) {
