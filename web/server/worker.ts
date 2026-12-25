@@ -9,7 +9,8 @@ import type { Session } from "@/lib/session";
 import { analyze, resolveIndexes } from "@/lib/trials";
 import { VISIBILITIES } from "@/lib/visibility";
 import { decide, trialResults } from "./advisor";
-import { AiError, isAiReady } from "./ai";
+import { AiError, createChat, isAiReady } from "./ai";
+import { spendAi } from "./ai-budget";
 import { availableProviders, deleteAccount, getViewer, handleAuth } from "./auth";
 import { draftByAi } from "./draft-ai";
 import { describeError, handle, readBody } from "./http";
@@ -31,6 +32,12 @@ const visibility = z.enum(VISIBILITIES);
 
 /** 누구의 요청인지에 따라 횟수를 센다. */
 const limitViewer = async (request: Request, name: "ai" | "run" | "trial") => limit(request, name, (await getViewer(request))?.id);
+
+/** 부를 때마다 이 방문자와 사이트 전체의 하루 AI 횟수를 하나씩 쓴다. */
+const chatFor = async (request: Request) => {
+  const viewer = await getViewer(request);
+  return createChat(() => spendAi(request, viewer?.id));
+};
 
 async function requireViewer(request: Request) {
   const viewer = await getViewer(request);
@@ -79,6 +86,7 @@ const adviseQuery: Handler = async (request) => {
       return postgresAnalyzer.tryIndexes(...input);
     },
   };
+  const chat = await chatFor(request);
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
@@ -88,7 +96,7 @@ const adviseQuery: Handler = async (request) => {
         try { controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`)); } catch { open = false; } // 사용자가 화면을 떠난 경우
       };
       try {
-        send({ advice: await analyze({ ...query, analyzer, onStep: (step) => send({ step }) }, isAiReady() ? (trials, plan) => decide(query, plan, trials) : null) });
+        send({ advice: await analyze({ ...query, analyzer, onStep: (step) => send({ step }) }, isAiReady() ? (trials, plan) => decide(chat, query, plan, trials) : null) });
       } catch (error) {
         send({ error: describeError(error).message });
       }
@@ -110,7 +118,7 @@ const decideNext: Handler = async (request) => {
     if (typeof resolved === "string") throw new HttpError(400, resolved);
     return { indexes: resolved, ...times };
   });
-  return Response.json(await decide(query, await explainD1(spec), measured));
+  return Response.json(await decide(await chatFor(request), query, await explainD1(spec), measured));
 };
 
 /** 문장을 노드 구성으로 바꾼다. AI를 쓸 수 없으면 규칙으로 해석한다. */
@@ -121,7 +129,7 @@ const draft: Handler = async (request) => {
   let notice: string | null = null;
   if (isAiReady()) {
     try {
-      return Response.json({ by: "ai", spec: await draftByAi(message, catalog, spec), notice });
+      return Response.json({ by: "ai", spec: await draftByAi(await chatFor(request), message, catalog, spec), notice });
     } catch (error) {
       if (!(error instanceof AiError)) throw error;
       notice = error.message;

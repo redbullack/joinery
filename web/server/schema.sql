@@ -37,5 +37,5 @@ CREATE INDEX saved_query_public ON saved_query (updated_at DESC) WHERE visibilit
 
 -- 예제 데이터는 바뀌지 않으므로 한 번 조회한 결과를 다시 쓴다. 자리 수를 정해 두고 덮어써서 끝없이 커지지 않게 한다.
 CREATE TABLE result_cache (slot INTEGER PRIMARY KEY, key TEXT NOT NULL, result TEXT NOT NULL);
--- 무료 한도를 다 쓰면 로그인까지 멈춘다. 하루에 쓴 양을 세어 그 전에 멈춘다. name은 rows_read(D1 조회), index_trials(PostgreSQL 인덱스 시험)다.
+-- 무료 한도를 다 쓰면 로그인까지 멈춘다. 하루에 쓴 양을 세어 그 전에 멈춘다. name은 rows_read(D1 조회), index_trials(PostgreSQL 인덱스 시험), ai로 시작하는 것(AI 호출)이다.
 CREATE TABLE daily_usage (day TEXT NOT NULL, name TEXT NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY (day, name));

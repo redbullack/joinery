@@ -13,15 +13,20 @@ export class AiError extends Error {
 
 export const isAiReady = () => Boolean(process.env.AI_BASE_URL && process.env.AI_MODEL);
 
+export type Chat = (messages: Message[], options?: ChatOptions) => Promise<ChatReply>;
 type ChatOptions = { tools?: Tool[]; json?: boolean };
-type ChatReply = { content?: string | null; tool_calls?: ToolCall[] };
+export type ChatReply = { content?: string | null; tool_calls?: ToolCall[] };
 
 const TIMEOUT_MS = 30_000;
 const ATTEMPTS = 2;
 
-/** 연결이 끊기거나 늦거나 서버가 잠시 멈춘 것은 한 번 더 해 본다. 키가 틀렸거나 한도를 넘은 것은 다시 해도 같으므로 바로 알린다. */
-export async function chat(messages: Message[], options: ChatOptions = {}): Promise<ChatReply> {
+/**
+ * 연결이 끊기거나 늦거나 서버가 잠시 멈춘 것은 한 번 더 해 본다. 키가 틀렸거나 한도를 넘은 것은 다시 해도 같으므로 바로 알린다.
+ * spend는 보낼 때마다 부른다. AI 서비스도 다시 보낸 것까지 세기 때문이다. 오늘 몫이 없으면 AiError를 던져 보내지 않게 한다.
+ */
+export const createChat = (spend: () => Promise<void>): Chat => async (messages, options = {}) => {
   for (let attempt = 1; ; attempt++) {
+    await spend();
     const started = Date.now();
     try {
       return await request(messages, options);
@@ -33,7 +38,7 @@ export async function chat(messages: Message[], options: ChatOptions = {}): Prom
       throw error instanceof AiError ? error : new AiError("The AI service could not be reached.");
     }
   }
-}
+};
 
 async function request(messages: Message[], { tools, json }: ChatOptions): Promise<ChatReply> {
   const response = await fetch(`${process.env.AI_BASE_URL!.replace(/\/$/, "")}/chat/completions`, {

@@ -16,6 +16,7 @@ declare module "cloudflare:workers" {
     SYSTEM_DB: D1; SAMPLE_DB: D1;
     NEON_READER: Hyperdrive; NEON_OWNER: Hyperdrive;
     AI_LIMIT: RateLimiter; RUN_LIMIT: RateLimiter; TRIAL_LIMIT: RateLimiter; SAVE_LIMIT: RateLimiter; LOGIN_LIMIT: RateLimiter;
+    AI_DAILY: { total: number; guests: number; member: number; guest: number };
     BETTER_AUTH_SECRET: string;
     GOOGLE_CLIENT_ID?: string; GOOGLE_CLIENT_SECRET?: string; GITHUB_CLIENT_ID?: string; GITHUB_CLIENT_SECRET?: string;
     TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET_KEY?: string;

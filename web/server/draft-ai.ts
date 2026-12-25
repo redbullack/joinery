@@ -1,7 +1,7 @@
 import { compile, SpecError } from "@/lib/compile";
 import { assemble, draftSchema, foreignEdges } from "@/lib/draft";
 import type { Catalog, QuerySpec } from "@/lib/spec";
-import { chat, type Message } from "./ai";
+import type { Chat, Message } from "./ai";
 
 const describeCatalog = (catalog: Catalog) =>
   [...catalog.tables.map((table) => `- ${table.name}: ${table.label}. Columns: ${table.columns
@@ -28,7 +28,7 @@ Answer with one JSON object only:
 - Put % and _ in the value of like yourself. Use contains for a plain substring.
 - limit is at most 1000.`;
 
-export async function draftByAi(message: string, catalog: Catalog, current: QuerySpec): Promise<QuerySpec> {
+export async function draftByAi(chat: Chat, message: string, catalog: Catalog, current: QuerySpec): Promise<QuerySpec> {
   const messages: Message[] = [
     { role: "system", content: `${INSTRUCTIONS}\n\nToday: ${new Date().toISOString().slice(0, 10)}\n\n${describeCatalog(catalog)}` },
     { role: "user", content: `Current query: ${describeCurrent(current)}\n\nRequest: ${message}` },

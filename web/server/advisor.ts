@@ -4,7 +4,7 @@ import type { Compiled } from "@/lib/compile";
 import { walk, type Plan } from "@/lib/plan";
 import type { Catalog, QuerySpec } from "@/lib/spec";
 import { findTrial, MAX_TRIALS, resolveIndexes, type Decision } from "@/lib/trials";
-import { AiError, chat, type Message, type Tool } from "./ai";
+import { AiError, type Chat, type Message, type Tool } from "./ai";
 
 const TRY_INDEXES: Tool = {
   type: "function",
@@ -41,7 +41,7 @@ type Query = { spec: QuerySpec; compiled: Compiled; catalog: Catalog };
  * 성능 에이전트의 한 차례. 실행계획과 지금까지 잰 결과를 읽고, 더 시험할 인덱스나 결론을 돌려준다.
  * 시험은 부른 쪽이 한다. PostgreSQL은 서버가, SQLite는 브라우저가 재서 다음 차례에 넘긴다. 그래서 차례 사이에 서버가 기억할 것이 없다.
  */
-export async function decide({ spec, compiled, catalog }: Query, plan: Plan, trials: Pick<Trial, "indexes" | "beforeMs" | "afterMs" | "used">[]): Promise<Decision> {
+export async function decide(chat: Chat, { spec, compiled, catalog }: Query, plan: Plan, trials: Pick<Trial, "indexes" | "beforeMs" | "afterMs" | "used">[]): Promise<Decision> {
   const steps = walk(plan.root).map(({ title, table, index, rows, removedRows, loops, selfMs, spilled }) =>
     plan.untimed ? { title, table, index } : { title, table, index, rows, removedRows, loops, selfMs: Number(selfMs.toFixed(1)), spilled });
   const tables = catalog.tables.filter((table) => spec.tables.some((entry) => entry.name === table.name))
