@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
+import { preparePassword } from "@/lib/password";
 
 const MESSAGE: Record<string, string> = {
   INVALID_EMAIL_OR_PASSWORD: "이메일이나 비밀번호가 맞지 않습니다.",
@@ -21,8 +22,9 @@ export function LoginForm() {
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const [name, email, password] = ["name", "email", "password"].map((key) => String(form.get(key) ?? ""));
+    const [name, email, typed] = ["name", "email", "password"].map((key) => String(form.get(key) ?? ""));
     setBusy(true); setError(null);
+    const password = await preparePassword(email, typed);
     const { error: failure } = joining ? await authClient.signUp.email({ name, email, password }) : await authClient.signIn.email({ email, password });
     if (failure) {
       setError(MESSAGE[failure.code ?? ""] ?? (failure.status === 429 ? "시도가 너무 많습니다. 잠시 뒤 다시 해 주세요." : "로그인하지 못했습니다. 다시 시도해 주세요."));

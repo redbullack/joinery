@@ -15,7 +15,7 @@ SQL을 몰라도 테이블을 선으로 이어 데이터를 조회하고, **느�
 
 1. **DB와 테이블을 고른다.** PostgreSQL(쇼핑몰)과 MySQL(고객센터) 예제가 들어 있습니다. 관계가 있는 테이블은 놓는 순간 선으로 이어집니다.
 2. **열을 체크하고 선을 잇는다.** 합계, 평균, 월별 묶기, 조건, 정렬을 고릅니다. 선을 누르면 연결 방식(INNER, LEFT)이 바뀝니다.
-3. **실행한다.** 결과를 표나 차트로 보고, 만들어진 SQL도 확인합니다. 차트의 X축과 Y축에 놓을 열, 색 구분, 선과 막대를 고를 수 있습니다.
+3. **실행한다.** 결과를 표나 차트로 보고, 만들어진 SQL을 PostgreSQL, MySQL, SQLite 문법으로 비교합니다. 차트의 X축과 Y축에 놓을 열, 색 구분, 선과 막대를 고를 수 있습니다.
 4. **말로 만든다.** "2026년 분류별 매출"이라고 적으면 노드가 놓입니다. 그다음 직접 고칠 수 있습니다.
 5. **저장하고 공유한다.** 로그인하면 노드와 결과를 저장하고 나만 보기, 링크로 공유, 전체 공개 중에서 고릅니다.
 
@@ -70,8 +70,9 @@ flowchart LR
 | `web/lib/draft.ts`, `draft-ai.ts` | 문장을 노드로 바꾸는 규칙과 AI |
 | `web/components/` | 캔버스, 차트, 표, 성능 화면 |
 | `db/` | 예제 데이터와 저장용 테이블 |
+| `web/cloudflare/` | 공개 버전의 서버, D1 데이터, 브라우저 SQLite, 배포 |
 
-기술: Next.js 16, React 19, TypeScript, Tailwind CSS 4, React Flow, Better Auth, PostgreSQL 18, MySQL 8.4, Docker
+기술: Next.js 16, React 19, TypeScript, Tailwind CSS 4, React Flow, Better Auth, PostgreSQL 18, MySQL 8.4, Docker, Cloudflare Workers, D1
 
 ## 실행
 
@@ -85,6 +86,30 @@ docker compose up -d --build --wait
 <http://localhost:3000>에서 엽니다. 처음에는 예제 데이터를 만드느라 조금 걸립니다. 포트가 겹치면 `.env`의 `WEB_PORT`, `POSTGRES_PORT`, `MYSQL_PORT`를 바꿉니다.
 
 테스트는 `web` 폴더에서 `npm ci && npm test`, 실행 중인 앱의 전체 흐름은 `node .github/smoke.mjs`로 확인합니다.
+
+## Cloudflare에 공개하기 (무료)
+
+PC에서는 PostgreSQL과 MySQL을, 공개 버전에서는 Cloudflare Workers와 D1(SQLite)을 씁니다. 화면과 규칙은 같은 코드이고 DB에 닿는 부분만 `web/cloudflare/`의 것으로 바뀝니다.
+
+```bash
+cd web
+npm ci
+npx wrangler login
+npm run cf:deploy   # DB 만들기, 데이터 넣기, 올리기까지 한다. 고친 뒤에도 같은 명령을 쓴다
+```
+
+Node.js 24가 필요합니다. `npm run cf:dev`는 계정 없이 같은 구성을 <http://localhost:8788>에서 켭니다.
+
+무료 한도 안에서 돌리려고 다음과 같이 나눴습니다.
+
+| 한도 | 부딪힌 문제 | 해결 |
+|---|---|---|
+| D1 읽기 하루 500만 행 | 주문 상품 50만 건을 전부 읽으면 몇 번 만에 끝난다 | 데이터를 약 1/25로 줄이고, 한 번 조회한 결과를 다시 쓴다. 400만 행을 넘으면 브라우저의 SQLite로 실행해 로그인과 보관함은 계속 쓸 수 있다 |
+| 위와 같음 | 행이 곱으로 늘어나는 연결 한 번에 한도를 다 쓸 수 있다 | 결과가 어느 한 테이블의 행 수를 넘지 않는 연결만 허용한다 |
+| D1 쓰기 하루 10만 행 | 인덱스를 시험할 때마다 약 2만 행을 쓴다 | 같은 데이터를 내려받아 브라우저의 SQLite에서 시험한다 |
+| 요청마다 CPU 10ms | 비밀번호 해시와 화면 그리기가 넘을 수 있다 | 느린 해시는 브라우저가 하고, 화면은 미리 만든 파일로 보낸다 |
+
+D1에는 읽기 전용 계정이 없어 예제 데이터와 로그인 데이터를 다른 DB로 나눴습니다. SQLite는 단계별 시간을 알려 주지 않아 공개 버전의 성능 화면에는 실행 순서와 전체 시간만 나옵니다. 개선 방법도 AI 없이 규칙으로만 찾습니다.
 
 ## 한계
 

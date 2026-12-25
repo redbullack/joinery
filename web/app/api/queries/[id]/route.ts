@@ -1,14 +1,15 @@
 import { z } from "zod";
 import { getViewer } from "@/lib/auth";
-import { handle, HttpError, limit, readBody, runSpec } from "@/lib/http";
+import { handle, HttpError, readBody, runSpec } from "@/lib/http";
+import { limit } from "@/lib/rate-limit";
 import { deleteSaved, updateSaved } from "@/lib/saved";
 import { querySpecSchema } from "@/lib/spec";
 import { VISIBILITIES } from "@/lib/visibility";
 
 type Context = { params: Promise<{ id: string }> };
 
-async function requireViewer() {
-  const viewer = await getViewer();
+async function requireViewer(request: Request) {
+  const viewer = await getViewer(request);
   if (!viewer) throw new HttpError(401, "로그인해 주세요.");
   return viewer;
 }
@@ -18,8 +19,8 @@ const changeSchema = z.object({
 });
 
 export const PATCH = (request: Request, { params }: Context) => handle(async () => {
-  limit(request, "save", 20);
-  const viewer = await requireViewer();
+  await limit(request, "save", 20);
+  const viewer = await requireViewer(request);
   const change = await readBody(request, changeSchema);
   const result = change.spec && (await runSpec(change.spec));
   if (!(await updateSaved((await params).id, viewer.id, { ...change, result }))) throw new HttpError(404, "찾을 수 없습니다.");
@@ -27,7 +28,7 @@ export const PATCH = (request: Request, { params }: Context) => handle(async () 
 })(request);
 
 export const DELETE = (request: Request, { params }: Context) => handle(async () => {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer(request);
   if (!(await deleteSaved((await params).id, viewer.id))) throw new HttpError(404, "찾을 수 없습니다.");
   return Response.json({ ok: true });
 })(request);

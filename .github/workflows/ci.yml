@@ -25,6 +25,25 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  cloudflare:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: 공개 버전을 계정 없이 켜고 D1에서 쿼리 실행
+        run: |
+          npm run cf:dev &
+          timeout 180 bash -c 'until curl -sf localhost:8788/api/session; do sleep 2; done'
+          CLOUDFLARE=1 BASE_URL=http://localhost:8788 node ../.github/smoke.mjs
+
   end-to-end:
     runs-on: ubuntu-latest
     env:

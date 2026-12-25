@@ -17,7 +17,7 @@ export const auth = () => (instance ??= createAuth());
 
 export type Viewer = { id: string; name: string };
 
-export async function getViewer(): Promise<Viewer | null> {
-  const session = await auth().api.getSession({ headers: await headers() });
+export async function getViewer(request?: Request): Promise<Viewer | null> {
+  const session = await auth().api.getSession({ headers: request?.headers ?? (await headers()) });
   return session ? { id: session.user.id, name: session.user.name } : null;
 }

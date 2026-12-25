@@ -1,4 +1,4 @@
-/** PostgreSQL과 MySQL의 실행계획을 화면과 분석에서 함께 쓰는 한 가지 형태로 바꾼다. */
+/** PostgreSQL, MySQL, SQLite의 실행계획을 화면과 분석에서 함께 쓰는 한 가지 형태로 바꾼다. */
 
 export type PlanKind = "full_scan" | "index_scan" | "join" | "sort" | "aggregate" | "other";
 
@@ -16,7 +16,8 @@ export type PlanNode = {
   children: PlanNode[];
 };
 
-export type Plan = { totalMs: number; root: PlanNode };
+/** untimed는 단계별 시간과 행 수를 모르고 순서만 아는 계획(SQLite)이다. */
+export type Plan = { totalMs: number; root: PlanNode; untimed?: boolean };
 
 export const walk = (node: PlanNode): PlanNode[] => [node, ...node.children.flatMap(walk)];
 
@@ -124,4 +125,27 @@ export function fromMySql(root: MyNode): Plan {
   };
   const { node, totalMs } = convert(root);
   return { totalMs, root: node };
+}
+
+export type SqliteStep = { id: number; parent: number; detail: string };
+
+/** SQLite의 EXPLAIN QUERY PLAN은 위에서 아래로 진행하는 단계 목록이고 시간이 없다. 전체 시간만 따로 재서 붙인다. */
+export function fromSqlite(steps: SqliteStep[], totalMs: number, rowsOf: (alias: string) => number): Plan {
+  const node = (kind: PlanKind, title: string, change: Partial<PlanNode> = {}): PlanNode =>
+    ({ kind, title, table: null, index: null, rows: 0, estimatedRows: 0, removedRows: 0, loops: 1, selfMs: 0, spilled: false, children: [], ...change });
+
+  const convert = ({ id, detail }: SqliteStep): PlanNode => {
+    const children = steps.filter((step) => step.parent === id).map(convert);
+    const [, verb, table] = /^(SCAN|SEARCH) (\w+)/.exec(detail) ?? [];
+    const index = /INDEX (\w+)/.exec(detail)?.[1] ?? null;
+    if (verb === "SCAN") return node("full_scan", index ? "인덱스 전체 읽기" : "테이블 전체 읽기", { table, index, rows: rowsOf(table), estimatedRows: rowsOf(table), children });
+    if (detail.includes("AUTOMATIC")) return node("full_scan", "전체를 읽어 임시 인덱스를 만들고 찾기", { table, rows: rowsOf(table), estimatedRows: rowsOf(table), children });
+    if (verb === "SEARCH") return node("index_scan", detail.includes("PRIMARY KEY") ? "번호로 하나씩 찾기" : "인덱스로 찾기", { table, index, children });
+    if (detail.includes("GROUP BY")) return node("aggregate", "묶어서 계산", { children });
+    if (detail.includes("ORDER BY")) return node("sort", "정렬", { children });
+    if (detail.includes("DISTINCT")) return node("aggregate", "겹치는 값 빼기", { children });
+    if (detail.includes("BLOOM FILTER")) return node("other", "없는 값을 미리 거르기", { children });
+    return node("other", detail, { children });
+  };
+  return { totalMs, untimed: true, root: node("other", "결과", { children: steps.filter((step) => step.parent === 0).map(convert) }) };
 }

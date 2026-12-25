@@ -12,8 +12,9 @@ export type Compiled = { sql: string; values: string[]; output: OutputColumn[]; 
  * 테이블과 열 이름은 카탈로그에 있는 것만 쓰고, 사용자가 입력한 값은 모두 바인드 변수로 넘긴다.
  */
 export function compile(spec: QuerySpec, catalog: Catalog): Compiled {
-  const postgres = catalog.engine === "PostgreSQL";
-  const quote = (name: string) => (postgres ? `"${name.replaceAll('"', '""')}"` : `\`${name.replaceAll("`", "``")}\``);
+  const { engine } = catalog;
+  const postgres = engine === "PostgreSQL";
+  const quote = (name: string) => (engine !== "MySQL" ? `"${name.replaceAll('"', '""')}"` : `\`${name.replaceAll("`", "``")}\``);
   const find = createFinder(spec, catalog);
   const sqlRef = (ref: ColumnRef) => (find(ref), `${ref.table}.${quote(ref.column)}`);
 
@@ -32,7 +33,7 @@ export function compile(spec: QuerySpec, catalog: Catalog): Compiled {
 
   spec.columns.forEach((column, index) => {
     const info = find(column);
-    const expression = columnSql(column, info, sqlRef(column), postgres);
+    const expression = columnSql(column, info, sqlRef(column), engine);
     if (hasAggregate && !column.aggregate) groups.push(expression);
     select.push(`${expression} AS c${index + 1}`);
     output.push({
@@ -43,8 +44,9 @@ export function compile(spec: QuerySpec, catalog: Catalog): Compiled {
     });
   });
 
+  if (catalog.bounded) refuseGrowingJoins(spec, find);
   const lines = [`SELECT ${select.join(",\n       ")}`, ...fromSql(spec, catalog, quote, sqlRef)];
-  const conditions = spec.filters.map((filter) => filterSql(filter, find(filter), sqlRef(filter), bind, postgres));
+  const conditions = spec.filters.map((filter) => filterSql(filter, find(filter), sqlRef(filter), bind, engine));
   if (conditions.length > 0) lines.push(` WHERE ${conditions.join("\n   AND ")}`);
   if (groups.length > 0) lines.push(` GROUP BY ${groups.join(", ")}`);
   if (spec.sort) {
@@ -70,7 +72,7 @@ export const outputLabel = (column: SpecColumn, info: CatalogColumn) =>
   column.aggregate ? `${info.label} ${AGGREGATE_LABEL[column.aggregate]}`
     : column.bucket ? `${info.label} ${BUCKET_LABEL[column.bucket]}` : info.label;
 
-function columnSql(column: SpecColumn, info: CatalogColumn, ref: string, postgres: boolean): string {
+function columnSql(column: SpecColumn, info: CatalogColumn, ref: string, engine: Catalog["engine"]): string {
   if (column.aggregate) {
     if (!aggregatesFor(info.kind).includes(column.aggregate)) throw new SpecError(`${info.label}에는 쓸 수 없는 계산입니다.`);
     if (column.aggregate === "count_distinct") return `COUNT(DISTINCT ${ref})`;
@@ -80,7 +82,8 @@ function columnSql(column: SpecColumn, info: CatalogColumn, ref: string, postgre
   if (column.bucket) {
     if (!isTime(info.kind)) throw new SpecError(`${info.label}은(는) 날짜가 아니라 기간으로 묶을 수 없습니다.`);
     const format = { day: ["YYYY-MM-DD", "%Y-%m-%d"], month: ["YYYY-MM", "%Y-%m"], year: ["YYYY", "%Y"] }[column.bucket];
-    return postgres ? `TO_CHAR(${ref}, '${format[0]}')` : `DATE_FORMAT(${ref}, '${format[1]}')`;
+    if (engine === "PostgreSQL") return `TO_CHAR(${ref}, '${format[0]}')`;
+    return engine === "MySQL" ? `DATE_FORMAT(${ref}, '${format[1]}')` : `STRFTIME('${format[1]}', ${ref})`;
   }
   return ref;
 }
@@ -123,8 +126,9 @@ function fromSql(spec: QuerySpec, catalog: Catalog, quote: (name: string) => str
 const links = (join: SpecJoin, table: string, joined: Set<string>) =>
   (join.from.table === table && joined.has(join.to.table)) || (join.to.table === table && joined.has(join.from.table));
 
-function filterSql(filter: SpecFilter, info: CatalogColumn, ref: string, bind: (value: string) => string, postgres: boolean) {
+function filterSql(filter: SpecFilter, info: CatalogColumn, ref: string, bind: (value: string) => string, engine: Catalog["engine"]) {
   const { op } = filter;
+  const escape = engine === "SQLite" ? " ESCAPE '\\'" : ""; // 나머지 둘은 \가 기본값이다.
   if (!operatorsFor(info.kind).includes(op)) throw new SpecError(`${info.label}에는 쓸 수 없는 조건입니다.`);
   if (op === "is_null") return `${ref} IS NULL`;
   if (op === "not_null") return `${ref} IS NOT NULL`;
@@ -137,11 +141,11 @@ function filterSql(filter: SpecFilter, info: CatalogColumn, ref: string, bind: (
   // 값에 %와 _를 직접 쓴다. 앞뒤 공백도 패턴이므로 다듬지 않는다.
   if (op === "like") {
     if (/(^|[^\\])(\\\\)*\\$/.test(filter.value)) throw new SpecError(`${info.label} 조건의 LIKE 값은 \\ 하나로 끝날 수 없습니다.`);
-    return `${ref} LIKE ${bind(filter.value)}`;
+    return `${ref} LIKE ${bind(filter.value)}${escape}`;
   }
   if (op === "contains") {
     const pattern = `%${value.replace(/[\\%_]/g, "\\$&")}%`;
-    return postgres ? `${ref} ILIKE ${bind(pattern)}` : `${ref} LIKE ${bind(pattern)}`;
+    return engine === "PostgreSQL" ? `${ref} ILIKE ${bind(pattern)}` : `${ref} LIKE ${bind(pattern)}${escape}`;
   }
   return `${ref} ${{ eq: "=", neq: "<>", gt: ">", gte: ">=", lt: "<", lte: "<=" }[op]} ${bind(value)}`;
 }
@@ -161,6 +165,23 @@ function dateFilterSql(op: SpecFilter["op"], info: CatalogColumn, ref: string, v
     case "gte": return `${ref} >= ${bind(value)}`;
     default: return `${ref} < ${bind(value)}`;
   }
+}
+
+/**
+ * 어느 한 테이블에서 출발해 모든 테이블을 "하나뿐인 값" 쪽으로만 따라갈 수 있으면, 결과는 그 테이블의 행 수를 넘지 않는다.
+ * 그렇지 않은 연결은 행이 곱으로 늘어 한 번의 조회가 하루 읽기 한도를 다 쓸 수 있다.
+ */
+function refuseGrowingJoins(spec: QuerySpec, find: (ref: ColumnRef) => CatalogColumn) {
+  const reachesAll = (start: string) => {
+    const seen = new Set([start]);
+    for (const table of seen)
+      for (const join of spec.joins)
+        for (const [here, there] of [[join.from, join.to], [join.to, join.from]])
+          if (here.table === table && find(there).unique) seen.add(there.table); // 도는 동안 넣은 것도 이어서 돈다.
+    return seen.size === spec.tables.length;
+  };
+  if (!spec.tables.some((table) => reachesAll(table.id)))
+    throw new SpecError("이 연결은 행이 곱으로 늘어나 공개 버전에서는 실행하지 않습니다. 번호 열끼리 이어 주세요.");
 }
 
 /**

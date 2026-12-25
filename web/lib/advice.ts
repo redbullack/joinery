@@ -20,9 +20,10 @@ export function findCandidates(spec: QuerySpec, plan: Plan, catalog: Catalog): C
   };
 
   for (const node of walk(plan.root)) {
-    if (node.kind !== "full_scan" || node.rows + node.removedRows < LARGE_ROWS) continue;
     const table = catalog.tables.find((item) => item.name === spec.tables.find((entry) => entry.id === node.table)?.name);
     if (!table) continue;
+    // SQLite는 읽은 행 수를 단계별로 알려 주지 않는다. 번호로 하나씩 찾는 단계도 수만 번 되풀이될 수 있어 큰 테이블이면 모두 후보로 본다.
+    if (plan.untimed ? table.rows < LARGE_ROWS : node.kind !== "full_scan" || node.rows + node.removedRows < LARGE_ROWS) continue;
 
     // 같음 조건을 앞에, 범위 조건 하나를 뒤에 두어야 인덱스가 두 조건을 모두 좁힌다.
     const own = spec.filters.filter((filter) => filter.table === node.table);

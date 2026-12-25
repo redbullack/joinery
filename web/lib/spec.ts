@@ -56,7 +56,10 @@ export type CatalogColumn = {
 };
 export type CatalogIndex = { name: string; columns: string[] };
 export type CatalogTable = { name: string; label: string; rows: number; columns: CatalogColumn[]; indexes: CatalogIndex[] };
-export type Catalog = { source: SourceId; title: string; engine: "PostgreSQL" | "MySQL"; tables: CatalogTable[] };
+export type Catalog = { source: SourceId; title: string; engine: "PostgreSQL" | "MySQL" | "SQLite"; tables: CatalogTable[];
+  /** 읽은 행 수에 하루 한도가 있는 DB. 행이 곱절로 불어나는 연결을 막는다. */
+  bounded?: boolean;
+};
 
 export const AGGREGATE_LABEL: Record<Aggregate, string> = {
   count: "개수", count_distinct: "종류 수", sum: "합계", avg: "평균", min: "최솟값", max: "최댓값",

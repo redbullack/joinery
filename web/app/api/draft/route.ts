@@ -3,7 +3,8 @@ import { AiError, isAiReady } from "@/lib/ai";
 import { compile, SpecError } from "@/lib/compile";
 import { assemble, draftByRules } from "@/lib/draft";
 import { draftByAi } from "@/lib/draft-ai";
-import { handle, limit, readBody } from "@/lib/http";
+import { handle, readBody } from "@/lib/http";
+import { limit } from "@/lib/rate-limit";
 import { getCatalogs } from "@/lib/sources";
 import { querySpecSchema } from "@/lib/spec";
 
@@ -11,7 +12,7 @@ const EXAMPLES = "“월별 매출”, “지역별 주문 수 상위 5개”, �
 
 /** 문장을 노드 구성으로 바꾼다. AI를 쓸 수 없으면 규칙으로 해석한다. */
 export const POST = handle(async (request) => {
-  limit(request, "ai", 10);
+  await limit(request, "ai", 10);
   const { message, spec } = await readBody(request, z.object({ message: z.string().trim().min(1).max(500), spec: querySpecSchema }));
   const catalogs = await getCatalogs();
 

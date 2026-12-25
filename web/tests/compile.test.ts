@@ -27,6 +27,12 @@ describe("SQL 만들기", () => {
     expect(() => like(" ")).toThrow(SpecError);
   });
 
+  it("공개 버전은 SQLite 문법을 쓴다", () => {
+    const month = spec({ tables: [orders], columns: [{ id: "c1", table: "t1", column: "ordered_at", bucket: "month" }], filters: [{ ...status, op: "contains", value: "50%" }] });
+    expect(compile(month, { ...shop, engine: "SQLite" })).toMatchObject({ values: ["%50\\%%"], sql: expect.stringContaining("LIKE ? ESCAPE '\\'") });
+    expect(compile(month, { ...shop, engine: "SQLite" }).sql).toContain(`STRFTIME('%Y-%m', t1."ordered_at")`);
+  });
+
   it("입력한 값은 SQL에 넣지 않고 따로 넘긴다", () => {
     const { sql, values } = compile(spec({ tables: [orders], columns: [status], filters: [{ ...status, op: "eq", value: "'; DROP TABLE orders; --" }] }), shop);
     expect(sql).not.toContain("DROP");
@@ -63,6 +69,14 @@ describe("조인", () => {
 
   it("이어지지 않은 테이블을 알려 준다", () => {
     expect(() => compile(spec({ tables: [orders, items], columns }), shop)).toThrow("연결되지 않은 테이블이 있습니다: 주문 상품");
+  });
+
+  it("읽기 한도가 있는 DB에서는 행이 곱으로 늘어나는 연결을 막는다", () => {
+    const bounded = { ...shop, bounded: true };
+    const byStatus = { id: "j1", type: "inner" as const, from: { table: "t1", column: "status" }, to: { table: "t3", column: "status" } };
+    expect(() => compile(spec({ tables: [orders, items], joins: [itemsToOrders], columns }), bounded)).not.toThrow();
+    expect(() => compile(spec({ tables: [orders, { ...orders, id: "t3" }], joins: [byStatus], columns: [status] }), bounded)).toThrow("곱으로");
+    expect(() => compile(spec({ tables: [orders, { ...orders, id: "t3" }], joins: [byStatus], columns: [status] }), shop)).not.toThrow();
   });
 
   it("같은 값이 여러 번 더해질 때만 경고한다", () => {

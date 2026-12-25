@@ -6,8 +6,9 @@ import { useState } from "react";
 import { postJson } from "@/lib/format";
 import { VISIBILITIES, VISIBILITY_LABEL, type Visibility } from "@/lib/visibility";
 
-export function ShareControls({ id, mine, visibility }: { id: string; mine: boolean; visibility: Visibility }) {
+export function ShareControls({ id, mine, visibility: initial }: { id: string; mine: boolean; visibility: Visibility }) {
   const router = useRouter();
+  const [visibility, setVisibility] = useState(initial);
   const [message, setMessage] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
 
@@ -20,7 +21,7 @@ export function ShareControls({ id, mine, visibility }: { id: string; mine: bool
       <Link href={`/?from=${id}`} className="button button-primary">{mine ? "이어서 편집" : "사본으로 편집"}</Link>
       {mine && (
         <select aria-label="공개 범위" className="field w-auto" value={visibility}
-          onChange={(event) => act(async () => { await postJson(`/api/queries/${id}`, { visibility: event.target.value }, "PATCH"); router.refresh(); return "공개 범위를 바꿨습니다"; })}>
+          onChange={(event) => act(async () => { await postJson(`/api/queries/${id}`, { visibility: event.target.value }, "PATCH"); setVisibility(event.target.value as Visibility); return "공개 범위를 바꿨습니다"; })}>
           {VISIBILITIES.map((value) => <option key={value} value={value}>{VISIBILITY_LABEL[value]}</option>)}
         </select>
       )}

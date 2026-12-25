@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { postJson } from "@/lib/format";
 import type { QuerySpec } from "@/lib/spec";
+import { savedHref } from "@/lib/target";
 import { VISIBILITIES, VISIBILITY_LABEL, type Visibility } from "@/lib/visibility";
 
 export type Existing = { id: string; title: string; visibility: Visibility };
@@ -39,7 +40,7 @@ export function SaveDialog({ spec, disabled, existing, onSaved }: { spec: QueryS
             <h2 id="save-title" className="text-xl font-bold">저장했습니다</h2>
             <p className="text-sm text-muted">노드 구성과 지금 결과를 함께 저장했습니다.</p>
             <div className="flex gap-2">
-              <Link href={`/q/${savedId}`} className="button button-primary">저장한 화면 보기</Link>
+              <Link href={savedHref(savedId)} className="button button-primary">저장한 화면 보기</Link>
               <button type="button" className="button" onClick={() => dialog.current?.close()}>계속 편집</button>
             </div>
           </div>

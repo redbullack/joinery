@@ -41,3 +41,10 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 AGENTS.md
+
+# Cloudflare 공개 버전
+/.wrangler/
+/.cloudflare/
+/public/sample/
+.dev.vars*
+/wrangler.deploy.json

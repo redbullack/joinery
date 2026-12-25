@@ -30,7 +30,7 @@ export function createMySqlSource(title: string, url: string): Source {
   const run = (sql: string, values: string[]) =>
     withConnection(async (connection) => {
       const [rows] = await connection.execute({ sql, rowsAsArray: true, timeout: TIMEOUT_MS + 2000 }, values);
-      return rows as unknown as Cell[][];
+      return { rows: rows as unknown as Cell[][] };
     });
 
   return {
@@ -75,7 +75,7 @@ export function createMySqlSource(title: string, url: string): Source {
           references: key ? { table: key.toTable, column: key.toColumn } : null,
         });
       }
-      await listValues([...tables.values()], (table, column) => run(`SELECT DISTINCT ${quote(column)} FROM ${quote(table)} LIMIT ${MAX_LISTED_VALUES + 1}`, []));
+      await listValues([...tables.values()], (table, column) => run(`SELECT DISTINCT ${quote(column)} FROM ${quote(table)} LIMIT ${MAX_LISTED_VALUES + 1}`, []).then((result) => result.rows));
       return { source: "support", title, engine: "MySQL", tables: [...tables.values()] };
     },
   };

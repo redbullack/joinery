@@ -1,13 +1,14 @@
 import { z } from "zod";
 import { advise } from "@/lib/advisor";
 import { compile } from "@/lib/compile";
-import { describeError, handle, limit, readBody } from "@/lib/http";
+import { describeError, handle, readBody } from "@/lib/http";
+import { limit } from "@/lib/rate-limit";
 import { getCatalog, getSource } from "@/lib/sources";
 import { querySpecSchema } from "@/lib/spec";
 
 /** 분석이 몇 초 걸리므로 진행 상황을 한 줄에 JSON 하나씩 흘려보낸다. */
 export const POST = handle(async (request) => {
-  limit(request, "ai", 10);
+  await limit(request, "ai", 10);
   const { spec } = await readBody(request, z.object({ spec: querySpecSchema }));
   const catalog = await getCatalog(spec.source);
   const compiled = compile(spec, catalog);

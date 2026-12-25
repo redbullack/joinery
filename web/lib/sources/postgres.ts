@@ -44,7 +44,7 @@ export function createPostgresSource(title: string, readerUrl: string, ownerUrl:
 
   const run = (sql: string, values: string[]) =>
     inTransaction(reader, "BEGIN READ ONLY", TIMEOUT_MS, async (client) =>
-      (await client.query<Cell[]>({ text: sql, values, rowMode: "array", types })).rows);
+      ({ rows: (await client.query<Cell[]>({ text: sql, values, rowMode: "array", types })).rows }));
 
   return {
     run,
@@ -106,7 +106,7 @@ export function createPostgresSource(title: string, readerUrl: string, ownerUrl:
           references: key ? { table: key.toTable, column: key.toColumn } : null,
         });
       }
-      await listValues([...tables.values()], (table, column) => run(`SELECT DISTINCT ${quote(column)} FROM ${quote(table)} LIMIT ${MAX_LISTED_VALUES + 1}`, []));
+      await listValues([...tables.values()], (table, column) => run(`SELECT DISTINCT ${quote(column)} FROM ${quote(table)} LIMIT ${MAX_LISTED_VALUES + 1}`, []).then((result) => result.rows));
       return { source: "shop", title, engine: "PostgreSQL", tables: [...tables.values()] };
     },
   };

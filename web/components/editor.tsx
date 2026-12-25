@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { compile, SpecError } from "@/lib/compile";
 import { addTable, resultKey } from "@/lib/edit";
-import { formatCell, postJson } from "@/lib/format";
+import { formatCell } from "@/lib/format";
+import { runQuery } from "@/lib/run-query";
 import type { QueryResult } from "@/lib/saved";
 import { emptySpec, querySpecSchema, type Catalog, type QuerySpec, type SourceId } from "@/lib/spec";
 import { ms } from "@/lib/advice";
@@ -49,7 +50,7 @@ export function Editor({ catalogs, initialSpec, existing: initialExisting, signe
     const number = ++latestRun.current;
     setRunning(true); setError(null);
     try {
-      const next = await postJson<QueryResult>("/api/run", { spec: target });
+      const next = await runQuery(target);
       if (number === latestRun.current) setResult({ ...next, key: resultKey(target) }); // 늦게 도착한 이전 결과는 버린다.
     } catch (reason) {
       if (number === latestRun.current) setError((reason as Error).message);
@@ -163,12 +164,12 @@ export function Editor({ catalogs, initialSpec, existing: initialExisting, signe
           {compiled.ok && compiled.warnings.map((warning) => <Notice key={warning}>{warning}</Notice>)}
           {error && <Notice alert>{error}</Notice>}
           <Tabs
-            aside={result && <span aria-live="polite">{stale ? "구성이 바뀌었습니다. 다시 실행해 주세요" : `${result.rows.length.toLocaleString()}행, ${ms(result.ms)}`}</span>}
+            aside={result && <span aria-live="polite">{stale ? "구성이 바뀌었습니다. 다시 실행해 주세요" : describeResult(result)}</span>}
             tabs={[
               { name: "표", content: result ? <div className={stale ? "opacity-50" : ""}><ResultGrid columns={result.columns} rows={result.rows} /></div> : <Empty running={running} /> },
               { name: "차트", content: result ? <div className={stale ? "opacity-50" : ""}><ResultChart columns={result.columns} rows={result.rows} settings={spec.chart} onChange={(chart) => change((current) => ({ ...current, chart }))} /></div> : <Empty running={running} /> },
               { name: "성능", content: compiled.ok ? <Performance key={key} spec={spec} catalog={catalog} /> : <Empty running={false} /> },
-              { name: "SQL", content: compiled.ok ? <SqlView sql={compiled.sql} values={compiled.values} /> : <Empty running={false} /> },
+              { name: "SQL", content: compiled.ok ? <SqlView spec={spec} catalog={catalog} /> : <Empty running={false} /> },
             ]}
           />
         </div>
@@ -193,9 +194,29 @@ function Empty({ running }: { running: boolean }) {
   return <p className="py-10 text-center text-muted">{running ? "실행하고 있습니다" : "노드를 완성하고 실행하면 결과가 나옵니다"}</p>;
 }
 
-export function SqlView({ sql, values }: { sql: string; values: string[] }) {
+/** DB가 알려 주면 읽은 행 수도 보여준다. 적은 행을 얻으려고 많은 행을 읽는 쿼리가 느린 쿼리다. */
+function describeResult({ rows, ms: elapsed, rowsRead, cached, local }: QueryResult) {
+  const parts = [`${rows.length.toLocaleString()}행`, cached ? "저장해 둔 결과" : ms(elapsed)];
+  if (rowsRead) parts.push(`${cached ? "처음에 " : ""}DB가 읽은 행 ${rowsRead.toLocaleString()}`);
+  if (local) parts.push("한도가 끝나 브라우저에서 실행");
+  return parts.join(", ");
+}
+
+const ENGINES = ["PostgreSQL", "MySQL", "SQLite"] as const;
+
+/** 같은 노드를 DB마다 어떻게 쓰는지 바꿔 가며 볼 수 있다. */
+export function SqlView({ spec, catalog }: { spec: QuerySpec; catalog: Catalog }) {
+  const [engine, setEngine] = useState(catalog.engine);
+  const { sql, values } = compile(spec, { ...catalog, engine });
   return (
     <div className="space-y-3 text-sm">
+      <div role="group" aria-label="SQL 문법" className="flex flex-wrap items-center gap-2">
+        {ENGINES.map((item) => (
+          <button key={item} type="button" aria-pressed={item === engine} onClick={() => setEngine(item)}
+            className="cursor-pointer rounded-md border border-line px-3 py-1.5 hover:border-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-page">{item}</button>
+        ))}
+        <span className="text-muted">{engine === catalog.engine ? "실제로 실행하는 SQL입니다." : `${engine}라면 이렇게 씁니다.`}</span>
+      </div>
       <pre className="overflow-x-auto rounded-md bg-panel p-4 font-mono leading-relaxed">{sql}</pre>
       {values.length > 0 && <p className="text-muted">따로 넘기는 값: {values.map((value, index) => `${index + 1}번 ${formatCell(value)}`).join(", ")}</p>}
     </div>
