@@ -11,6 +11,7 @@ import { CATALOGS } from "@/lib/sample";
 import { emptySpec, querySpecSchema, SOURCE_IDS, type Catalog, type QuerySpec } from "@/lib/spec";
 import { ms } from "@/lib/advice";
 import { Canvas } from "./canvas";
+import type { AiLimit } from "@/lib/ai-limit";
 import { ChatBox } from "./chat-box";
 import { Inspector } from "./inspector";
 import { Performance } from "./performance";
@@ -19,7 +20,7 @@ import { ResultGrid } from "./result-grid";
 import { Tabs } from "./result-tabs";
 import { SaveDialog, type Existing } from "./save-dialog";
 
-type Props = { initialSpec: QuerySpec; existing: Existing | null; signedIn: boolean; aiReady: boolean; turnstileKey: string | null };
+type Props = { initialSpec: QuerySpec; existing: Existing | null; signedIn: boolean; aiReady: boolean; aiLimit: AiLimit | null; turnstileKey: string | null };
 
 const STASH_KEY = "joinery-draft"; // 로그인하러 갔다 와도 만들던 노드를 잃지 않게 한다.
 const MAX_HISTORY = 50;
@@ -27,7 +28,7 @@ const MAX_HISTORY = 50;
 type Result = QueryResult & { key: string };
 type Snapshot = { spec: QuerySpec; existing: Existing | null; result: Result | null };
 
-export function Editor({ initialSpec, existing: initialExisting, signedIn, aiReady, turnstileKey }: Props) {
+export function Editor({ initialSpec, existing: initialExisting, signedIn, aiReady, aiLimit: initialLimit, turnstileKey }: Props) {
   const [spec, setSpec] = useState(initialSpec);
   const [history, setHistory] = useState<Snapshot[]>([]);
   const [existing, setExisting] = useState(initialExisting);
@@ -35,6 +36,7 @@ export function Editor({ initialSpec, existing: initialExisting, signedIn, aiRea
   const [result, setResult] = useState<Result | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [aiLimit, setAiLimit] = useState(initialLimit); // 채팅과 성능 분석이 같은 몫을 쓰므로 한쪽에서 알게 되면 양쪽에 알린다.
   const latestRun = useRef(0);
 
   const catalog = CATALOGS[spec.source];
@@ -122,7 +124,7 @@ export function Editor({ initialSpec, existing: initialExisting, signedIn, aiRea
   return (
     <div className="grid flex-1 lg:grid-cols-[17rem_minmax(0,1fr)_18rem]">
       <aside className="space-y-8 border-line p-4 max-lg:border-b lg:border-r">
-        <ChatBox spec={spec} aiReady={aiReady} onDraft={replace} />
+        <ChatBox spec={spec} aiReady={aiReady} limit={aiLimit} onLimit={setAiLimit} onDraft={replace} />
         <section className="text-sm">
           <h2 className="text-base font-semibold">Build it yourself</h2>
           <p className="mt-3 mb-1.5 text-muted">1. Choose a database</p>
@@ -177,7 +179,7 @@ export function Editor({ initialSpec, existing: initialExisting, signedIn, aiRea
             tabs={[
               { name: "Table", content: result ? <div className={stale ? "opacity-50" : ""}><ResultGrid columns={result.columns} rows={result.rows} /></div> : <Empty running={running} /> },
               { name: "Chart", content: result ? <div className={stale ? "opacity-50" : ""}><ResultChart columns={result.columns} rows={result.rows} settings={spec.chart} onChange={(chart) => change((current) => ({ ...current, chart }))} /></div> : <Empty running={running} /> },
-              { name: "Performance", content: compiled.ok ? <Performance key={key} spec={spec} catalog={catalog} aiReady={aiReady} turnstileKey={turnstileKey} /> : <Empty running={false} /> },
+              { name: "Performance", content: compiled.ok ? <Performance key={key} spec={spec} catalog={catalog} aiReady={aiReady} limit={aiLimit} onLimit={setAiLimit} turnstileKey={turnstileKey} /> : <Empty running={false} /> },
               { name: "SQL", content: compiled.ok ? <SqlView spec={spec} catalog={catalog} /> : <Empty running={false} /> },
             ]}
           />

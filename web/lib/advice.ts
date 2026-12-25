@@ -1,3 +1,4 @@
+import type { AiLimit } from "./ai-limit";
 import type { Compiled } from "./compile";
 import { walk, type Plan } from "./plan";
 import type { Catalog, CatalogTable, QuerySpec } from "./spec";
@@ -7,7 +8,7 @@ import type { Catalog, CatalogTable, QuerySpec } from "./spec";
 export type Candidate = { table: string; columns: string[]; reason: string };
 export type TrialIndex = { table: string; tableLabel: string; columns: string[]; columnLabels: string[]; ddl: string };
 export type Trial = { indexes: TrialIndex[]; beforeMs: number; afterMs: number; used: boolean; effective: boolean };
-export type Advice = { by: "ai" | "rules"; summary: string; trials: Trial[]; tips: string[] };
+export type Advice = { by: "ai" | "rules"; summary: string; trials: Trial[]; tips: string[]; limit?: AiLimit };
 
 const LARGE_ROWS = 5000;
 const FILTER = "filter column";

@@ -1,16 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { postJson } from "@/lib/format";
+import type { AiLimit } from "@/lib/ai-limit";
+import { postJson, type RequestError } from "@/lib/format";
 import type { QuerySpec } from "@/lib/spec";
+import { AiLimitNotice } from "./ai-limit-notice";
 
 const EXAMPLES = ["Monthly sales", "Sales by category in 2026", "Top 5 regions by number of orders", "Average satisfaction by team"];
 
 type Entry = { from: "me" | "app"; text: string; by?: "ai" | "rules" };
 const BY_LABEL = { ai: "Answered by AI", rules: "Answered by built-in rules" };
 
+type Props = { spec: QuerySpec; aiReady: boolean; limit: AiLimit | null; onLimit: (limit: AiLimit | null) => void; onDraft: (spec: QuerySpec) => void };
+
 /** 문장으로 노드를 만든다. 만든 뒤에도 노드를 직접 고칠 수 있다. */
-export function ChatBox({ spec, aiReady, onDraft }: { spec: QuerySpec; aiReady: boolean; onDraft: (spec: QuerySpec) => void }) {
+export function ChatBox({ spec, aiReady, limit, onLimit, onDraft }: Props) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -23,11 +27,16 @@ export function ChatBox({ spec, aiReady, onDraft }: { spec: QuerySpec; aiReady: 
     setEntries((current) => [...current, { from: "me" as const, text: message }].slice(-6));
     let answer: Entry;
     try {
-      const draft = await postJson<{ by: "ai" | "rules"; spec: QuerySpec; notice: string | null }>("/api/draft", { message, spec });
-      const text = `${draft.notice ? `${draft.notice} I used built-in rules instead. ` : ""}Placed ${draft.spec.tables.length} ${draft.spec.tables.length === 1 ? "table" : "tables"} and ran the query. You can adjust the nodes directly.`;
+      const draft = await postJson<{ by: "ai" | "rules"; spec: QuerySpec; notice: string | null; limit: AiLimit | null }>("/api/draft", { message, spec });
+      const text = `${draft.notice && !draft.limit ? `${draft.notice} I used built-in rules instead. ` : ""}Placed ${draft.spec.tables.length} ${draft.spec.tables.length === 1 ? "table" : "tables"} and ran the query. You can adjust the nodes directly.`;
       answer = { from: "app", text, by: draft.by };
+      onLimit(draft.limit);
       onDraft(draft.spec);
-    } catch (error) { answer = { from: "app", text: (error as Error).message }; }
+    } catch (error) {
+      const { message, limit: reached } = error as RequestError;
+      answer = { from: "app", text: message };
+      if (reached) onLimit(reached);
+    }
     setEntries((current) => [...current, answer].slice(-6));
     setBusy(false);
   };
@@ -37,6 +46,7 @@ export function ChatBox({ spec, aiReady, onDraft }: { spec: QuerySpec; aiReady: 
     <section className="text-sm">
       <h2 className="text-base font-semibold">Describe it</h2>
       <p className="mt-1 text-muted">{aiReady ? "Say what you want to see and AI places the nodes." : "Name a value and a grouping, like “monthly sales”, to place the nodes."}</p>
+      {limit && <AiLimitNotice limit={limit}>Built-in rules read your request for now, so keep it short, like “monthly sales”.</AiLimitNotice>}
       {entries.length > 0 && (
         <ol ref={list} aria-live="polite" className="mt-3 max-h-52 space-y-2 overflow-y-auto">
           {entries.map((entry, index) => (

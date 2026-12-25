@@ -1,12 +1,11 @@
 import { env } from "cloudflare:workers";
-import { AiError } from "./ai";
+import { nextReset, pacificDay, type AiLimit } from "@/lib/ai-limit";
+import { AiError, limitError } from "./ai";
 
 /**
  * AI를 하루에 부를 수 있는 횟수. 한 사람이나 로그인하지 않은 방문자들이 무료 한도를 다 쓰지 못하게 나눈다. 값은 wrangler.jsonc의 AI_DAILY에서 정한다.
  * 인덱스 시험과 같은 daily_usage 테이블에 세되, 날짜는 Gemini의 한도와 같이 태평양 시간 자정에 바뀐다.
  */
-const pacificDay = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" });
-
 /** 한 사람이 쓰는 IPv6 주소는 뒤쪽 절반이 자주 바뀌므로 앞쪽 절반만 본다. */
 const network = (ip: string) => (ip.includes(":") ? [...ip.split("::")[0].split(":"), "0", "0", "0", "0"].slice(0, 4).join(":") : ip);
 
@@ -25,25 +24,40 @@ const SPEND = `INSERT INTO daily_usage (day, name, amount)
   ON CONFLICT (day, name) DO UPDATE SET amount = amount + 1 RETURNING name`;
 const EXHAUSTED = "SELECT quota.key AS name FROM json_each(?2) AS quota JOIN daily_usage AS used ON used.day = ?1 AND used.name = quota.key WHERE used.amount >= quota.value";
 
-export async function spendAi(request: Request, viewerId?: string) {
+async function quotasFor(request: Request, viewerId?: string) {
   const { total, guests, member, guest } = env.AI_DAILY;
-  let spent: boolean, exhausted: string[];
+  const person = `ai:${await anonymize(viewerId ? `user ${viewerId}` : `ip ${network(request.headers.get("cf-connecting-ip") ?? "local")}`)}`;
+  return JSON.stringify({ ai: total, ...(!viewerId && { "ai:guests": guests }), [person]: viewerId ? member : guest });
+}
+
+async function findExhausted(day: string, quotas: string, viewerId?: string): Promise<AiLimit | null> {
+  const { results } = await env.SYSTEM_DB.prepare(EXHAUSTED).bind(day, quotas).all<{ name: string }>();
+  if (results.length === 0) return null;
+  const names = results.map(({ name }) => name);
+  if (names.includes("ai")) return { reason: "site", resetsAt: nextReset() };
+  return { reason: names.includes("ai:guests") ? "visitors" : "you", resetsAt: nextReset(), ...(!viewerId && { canSignIn: true }) };
+}
+
+/** 횟수를 쓰지 않고 지금 막혀 있는지만 본다. 화면을 열 때 미리 알리는 용도라, 확인하지 못하면 막히지 않은 것으로 본다. */
+export async function checkAi(request: Request, viewerId?: string): Promise<AiLimit | null> {
   try {
-    const person = `ai:${await anonymize(viewerId ? `user ${viewerId}` : `ip ${network(request.headers.get("cf-connecting-ip") ?? "local")}`)}`;
-    const quotas = JSON.stringify({ ai: total, ...(!viewerId && { "ai:guests": guests }), [person]: viewerId ? member : guest });
-    const day = pacificDay.format(new Date());
+    return await findExhausted(pacificDay(), await quotasFor(request, viewerId), viewerId);
+  } catch (error) { console.error("AI 횟수 확인 실패", error); return null; }
+}
+
+export async function spendAi(request: Request, viewerId?: string) {
+  let limit: AiLimit | null;
+  try {
+    const [day, quotas] = [pacificDay(), await quotasFor(request, viewerId)];
     const [, taken] = await env.SYSTEM_DB.batch([
       env.SYSTEM_DB.prepare("DELETE FROM daily_usage WHERE day < date('now', '-2 days')"),
       env.SYSTEM_DB.prepare(SPEND).bind(day, quotas),
     ]);
-    spent = taken.results.length > 0;
-    exhausted = spent ? [] : (await env.SYSTEM_DB.prepare(EXHAUSTED).bind(day, quotas).all<{ name: string }>()).results.map(({ name }) => name);
+    if (taken.results.length > 0) return;
+    limit = await findExhausted(day, quotas, viewerId);
   } catch (error) {
     console.error("AI 횟수 확인 실패", error);
     throw new AiError("AI usage could not be checked."); // 셀 수 없으면 부르지 않는다. 규칙이 대신한다.
   }
-  if (spent) return;
-  if (exhausted.includes("ai")) throw new AiError("This site has reached its daily AI limit. It resets at midnight Pacific time.");
-  if (exhausted.includes("ai:guests")) throw new AiError("Visitors have reached the daily AI limit. Sign in to keep using AI.");
-  throw new AiError(`You have reached your daily AI limit. ${viewerId ? "It resets at midnight Pacific time." : "Sign in for more."}`);
+  throw limitError(limit ?? { reason: "site" });
 }

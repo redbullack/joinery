@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AiLimit } from "@/lib/ai-limit";
 import { SpecError } from "@/lib/compile";
 import { AiError } from "./ai";
 import { HttpError } from "./http-error";
@@ -18,10 +19,10 @@ export async function readBody<Schema extends z.ZodType>(request: Request, schem
 }
 
 /** 사용자에게 보여줄 문장으로 바꾼다. DB 내부 오류는 기록만 하고 그대로 내보내지 않는다. */
-export function describeError(error: unknown): { status: number; message: string } {
+export function describeError(error: unknown): { status: number; message: string; limit?: AiLimit } {
   if (error instanceof HttpError) return { status: error.status, message: error.message };
   if (error instanceof SpecError) return { status: 422, message: error.message };
-  if (error instanceof AiError) return { status: 502, message: error.message };
+  if (error instanceof AiError) return { status: 502, message: error.message, limit: error.limit };
   const code = String((error as { code?: unknown } | null)?.code ?? "");
   if (code === "57014") return { status: 422, message: "The query was stopped because it took too long. Add a filter to narrow it down." };
   if (code === "55P03") return { status: 409, message: "Another index trial is running. Please try again shortly." };
@@ -35,7 +36,7 @@ export const handle = <Rest extends unknown[]>(work: (request: Request, ...rest:
   try {
     return await work(request, ...rest);
   } catch (error) {
-    const { status, message } = describeError(error);
-    return Response.json({ error: message }, { status });
+    const { status, message, limit } = describeError(error);
+    return Response.json({ error: message, limit }, { status });
   }
 };

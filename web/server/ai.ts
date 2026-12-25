@@ -3,12 +3,14 @@
  * 설정이 없으면 이 파일의 함수는 호출되지 않고, 규칙 기반 기능이 대신 동작한다.
  */
 
+import { describeLimit, nextReset, type AiLimit } from "@/lib/ai-limit";
+
 export type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 export type Message = { role: "system" | "user" | "assistant"; content: string };
 export type Tool = { type: "function"; function: { name: string; description: string; parameters: object } };
 
 export class AiError extends Error {
-  constructor(message: string, readonly temporary = false) { super(message); }
+  constructor(message: string, readonly temporary = false, readonly limit?: AiLimit) { super(message); }
 }
 
 export const isAiReady = () => Boolean(process.env.AI_BASE_URL && process.env.AI_MODEL);
@@ -40,6 +42,12 @@ export const createChat = (spend: () => Promise<void>): Chat => async (messages,
   }
 };
 
+export const limitError = (limit: AiLimit) => new AiError(describeLimit(limit), false, limit);
+
+/** Gemini는 어느 한도를 넘었는지 quotaId에 적는다(예: GenerateRequestsPerDayPerProjectPerModel-FreeTier). 다른 서비스는 알려 주지 않을 수 있다. */
+const readLimit = (body: string): AiLimit =>
+  /per[ _-]?day/i.test(body) ? { reason: "service", resetsAt: nextReset() } : /per[ _-]?minute/i.test(body) ? { reason: "busy" } : { reason: "service" };
+
 async function request(messages: Message[], { tools, json }: ChatOptions): Promise<ChatReply> {
   const response = await fetch(`${process.env.AI_BASE_URL!.replace(/\/$/, "")}/chat/completions`, {
     method: "POST",
@@ -48,7 +56,10 @@ async function request(messages: Message[], { tools, json }: ChatOptions): Promi
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const text = await response.text();
-  if (response.status === 429) throw new AiError("The free AI quota is used up.");
+  if (response.status === 429) {
+    console.error("AI 한도 초과", text.slice(0, 500));
+    throw limitError(readLimit(text));
+  }
   if (!response.ok) {
     console.error("AI 응답 오류", response.status, text.slice(0, 500));
     throw new AiError("The AI service returned an error.", response.status >= 500);

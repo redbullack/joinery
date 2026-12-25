@@ -22,7 +22,7 @@ function LoadedEditor() {
       <SiteHeader viewer={session?.viewer ?? null} />
       {session && saved !== undefined && (
         <Editor key={saved?.id ?? "new"} initialSpec={saved?.spec ?? exampleSpec()} turnstileKey={session.turnstileKey}
-          signedIn={session.viewer !== null} aiReady={session.aiReady} existing={saved?.mine ? { id: saved.id, title: saved.title, visibility: saved.visibility } : null} />
+          signedIn={session.viewer !== null} aiReady={session.aiReady} aiLimit={session.aiLimit} existing={saved?.mine ? { id: saved.id, title: saved.title, visibility: saved.visibility } : null} />
       )}
     </>
   );

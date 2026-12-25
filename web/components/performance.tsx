@@ -2,17 +2,19 @@
 
 import { useRef, useState } from "react";
 import { describeIndex, ms, pickBest, type Advice, type Trial } from "@/lib/advice";
+import type { AiLimit } from "@/lib/ai-limit";
 import { isUnavailable, postJson, tableColor } from "@/lib/format";
 import type { Plan, PlanNode } from "@/lib/plan";
 import type { Catalog, QuerySpec } from "@/lib/spec";
 import { proveHuman } from "@/lib/turnstile";
+import { AiLimitNotice } from "./ai-limit-notice";
 
 type Props = { spec: QuerySpec; catalog: Catalog };
 
 const count = (rows: number) => `${rows.toLocaleString("en-US")} ${rows === 1 ? "row" : "rows"}`;
 
 /** 쿼리의 어느 단계가 오래 걸리는지 보여주고, 개선 방법을 찾는다. 인덱스 시험은 PostgreSQL이면 서버에서, SQLite면 브라우저의 사본에서 한다. */
-export function Performance({ spec, catalog, aiReady, turnstileKey }: Props & { aiReady: boolean; turnstileKey: string | null }) {
+export function Performance({ spec, catalog, aiReady, limit, onLimit, turnstileKey }: Props & { aiReady: boolean; limit: AiLimit | null; onLimit: (limit: AiLimit | null) => void; turnstileKey: string | null }) {
   const inBrowser = catalog.engine === "SQLite";
   const challenge = useRef<HTMLDivElement>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
@@ -35,10 +37,11 @@ export function Performance({ spec, catalog, aiReady, turnstileKey }: Props & { 
   const findAdvice = async () => {
     setBusy("advice"); setError(null); setAdvice(null); setSteps([]);
     const addStep = (step: string) => setSteps((current) => [...current, step]);
+    const finish = (found: Advice) => { setAdvice(found); if (aiReady) onLimit(found.limit ?? null); };
     try {
       if (inBrowser) {
         const { adviseInBrowser } = await import("@/lib/sandbox");
-        setAdvice(await adviseInBrowser(spec, aiReady, addStep));
+        finish(await adviseInBrowser(spec, aiReady, addStep));
         setBusy(null);
         return;
       }
@@ -58,7 +61,7 @@ export function Performance({ spec, catalog, aiReady, turnstileKey }: Props & { 
           const event = JSON.parse(line) as { step?: string; advice?: Advice; error?: string };
           if (event.error) throw new Error(event.error);
           if (event.step) addStep(event.step);
-          if (event.advice) setAdvice(event.advice);
+          if (event.advice) finish(event.advice);
         }
       }
     } catch (reason) { setError((reason as Error).message); }
@@ -79,6 +82,7 @@ export function Performance({ spec, catalog, aiReady, turnstileKey }: Props & { 
           <h3 className="font-semibold">How to speed it up</h3>
           <button type="button" className="button button-primary" onClick={findAdvice} disabled={busy !== null}>{busy === "advice" ? "Analyzing" : "Find improvements"}</button>
         </div>
+        {limit && <AiLimitNotice limit={limit}>Built-in rules choose the indexes for now. The times are still measured.</AiLimitNotice>}
         {!advice && steps.length === 0 && (
           <p className="mt-2 text-sm text-muted">
             {inBrowser ? "Downloads a SQLite copy of the same data into this browser, adds indexes there, and measures whether they help. The server database is not touched." : "Adds indexes for a moment, measures whether they help, and rolls them back. Nothing is left in the database."}

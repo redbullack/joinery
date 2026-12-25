@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nextReset } from "@/lib/ai-limit";
 import { sampleSql } from "@/lib/sample";
 import { emptySpec } from "@/lib/spec";
 import { spendAi } from "@/server/ai-budget";
@@ -116,7 +117,7 @@ describe("AI 하루 횟수", () => {
     Object.assign(env, { AI_DAILY: { ...DAILY, guest: 2 } });
     expect((await draft()).by).toBe("ai");
     expect((await draft()).by).toBe("ai");
-    expect(await draft()).toMatchObject({ by: "rules", sent: 0, notice: expect.stringContaining("Sign in for more") });
+    expect(await draft()).toMatchObject({ by: "rules", sent: 0, notice: "You have used all of your AI requests for today.", limit: { reason: "you", canSignIn: true } });
     expect((await draft("203.0.113.2")).by).toBe("ai");
     expect(used().find(({ name }) => name === "ai")).toMatchObject({ amount: 3 }); // 막힌 요청은 전체 몫을 줄이지 않는다.
   });
@@ -124,9 +125,9 @@ describe("AI 하루 횟수", () => {
   it("방문자가 모두 합쳐 다 쓰면 새 방문자도 막는다", async () => {
     Object.assign(env, { AI_DAILY: { ...DAILY, guests: 1 } });
     expect((await draft()).by).toBe("ai");
-    expect(await draft("203.0.113.2")).toMatchObject({ by: "rules", sent: 0, notice: expect.stringContaining("Sign in to keep using AI") });
+    expect(await draft("203.0.113.2")).toMatchObject({ by: "rules", sent: 0, notice: expect.any(String), limit: { reason: "visitors", canSignIn: true } });
     Object.assign(env, { AI_DAILY: { ...DAILY, total: 1 } });
-    expect((await draft("203.0.113.3")).notice).toContain("This site");
+    expect((await draft("203.0.113.3")).limit).toEqual({ reason: "site", resetsAt: expect.any(String) });
   });
 
   it("로그인한 사용자는 방문자 몫과 따로 세고, IP가 아니라 계정으로 센다", async () => {
@@ -134,7 +135,7 @@ describe("AI 하루 횟수", () => {
     const from = (ip: string) => new Request("https://joinery.test", { headers: { "cf-connecting-ip": ip } });
     await spendAi(from("203.0.113.1"), "user-1");
     await spendAi(from("203.0.113.2"), "user-1");
-    await expect(spendAi(from("203.0.113.3"), "user-1")).rejects.toThrow("your daily AI limit. It resets");
+    await expect(spendAi(from("203.0.113.3"), "user-1")).rejects.toThrow("You have used all");
     await spendAi(from("203.0.113.1"), "user-2");
     expect(JSON.stringify(used())).not.toContain("user-1");
   });
@@ -145,7 +146,30 @@ describe("AI 하루 횟수", () => {
     await post("/api/advise/next", { spec, trials: [] });
     expect(used().map(({ amount }) => amount)).toEqual([3, 3, 3]);
     Object.assign(env, { AI_DAILY: { ...DAILY, guest: 3 } });
-    expect(await post("/api/advise/next", { spec, trials: [] })).toMatchObject({ status: 502, body: { error: expect.stringContaining("daily AI limit") } });
+    expect(await post("/api/advise/next", { spec, trials: [] })).toMatchObject({ status: 502, body: { limit: { reason: "you" } } });
+  });
+
+  it("규칙이 해석하지 못한 문장에도 한도에 걸렸다고 알린다", async () => {
+    Object.assign(env, { AI_DAILY: { ...DAILY, guest: 1 } });
+    await draft();
+    aiReplies();
+    expect(await post("/api/draft", { message: "who spends the most?", spec: emptySpec("d1") })).toMatchObject({ status: 422, body: { limit: { reason: "you" } } });
+  });
+
+  it("화면을 열 때 막혀 있는지 알려 주고, 횟수는 쓰지 않는다", async () => {
+    const limit = async () => (await (await worker.fetch(new Request("https://joinery.test/api/session", { headers: { "cf-connecting-ip": "203.0.113.1" } }))).json()).aiLimit;
+    Object.assign(env, { AI_DAILY: { ...DAILY, guest: 1 } });
+    expect(await limit()).toBeNull();
+    expect(used()).toEqual([]);
+    await draft();
+    expect(await limit()).toMatchObject({ reason: "you" });
+  });
+
+  it("Gemini가 거절하면 하루 한도인지 잠시 몰린 것인지 구별한다", async () => {
+    for (const [quota, reason] of [["GenerateRequestsPerDayPerProjectPerModel-FreeTier", "service"], ["GenerateRequestsPerMinutePerProjectPerModel-FreeTier", "busy"], ["unknown", "service"]]) {
+      aiReplies(() => new Response(JSON.stringify({ error: { details: [{ quotaId: quota }] } }), { status: 429 }));
+      expect((await post("/api/draft", { message: "monthly sales", spec: emptySpec("d1") })).body).toMatchObject({ by: "rules", limit: { reason } });
+    }
   });
 
   it("IP를 그대로 남기지 않고, IPv6는 주소 뒤쪽을 바꿔도 같은 사람으로 센다", async () => {
@@ -154,4 +178,9 @@ describe("AI 하루 횟수", () => {
     expect((await draft("2001:db8:1:2:bbbb::2")).by).toBe("rules");
     expect(JSON.stringify(used())).not.toContain("2001");
   });
+});
+
+it("한도는 태평양 시간 자정에 풀린다. 서머타임도 따른다", () => {
+  expect(nextReset(new Date("2026-12-25T15:30:00Z"))).toBe("2026-12-26T08:00:00.000Z");
+  expect(nextReset(new Date("2026-07-01T06:59:00Z"))).toBe("2026-07-01T07:00:00.000Z");
 });

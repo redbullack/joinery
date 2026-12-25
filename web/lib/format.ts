@@ -1,3 +1,4 @@
+import type { AiLimit } from "./ai-limit";
 import type { Cell } from "./source";
 
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
@@ -11,7 +12,7 @@ export const tableColor = (tableId: string) => `var(--c${((Number(tableId.slice(
 
 /** 상태 코드로 다르게 대응할 수 있게 함께 넘긴다. 연결하지 못했으면 0이다. */
 export class RequestError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(readonly status: number, message: string, readonly limit?: AiLimit) { super(message); }
 }
 
 /** 요청이 틀린 것이 아니라 서버나 DB를 잠시 쓸 수 없는 경우. */
@@ -20,7 +21,7 @@ export const isUnavailable = (error: unknown) => error instanceof RequestError &
 export async function postJson<Result>(url: string, body: object, method = "POST"): Promise<Result> {
   const response = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
     .catch(() => { throw new RequestError(0, "Could not reach the server."); });
-  const json = await response.json().catch(() => null) as (Result & { error?: string }) | null;
-  if (!response.ok || !json) throw new RequestError(response.status, json?.error ?? "The request could not be completed.");
+  const json = await response.json().catch(() => null) as (Result & { error?: string; limit?: AiLimit }) | null;
+  if (!response.ok || !json) throw new RequestError(response.status, json?.error ?? "The request could not be completed.", json?.limit);
   return json;
 }

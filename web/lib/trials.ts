@@ -1,3 +1,4 @@
+import type { AiLimit } from "./ai-limit";
 import { describeIndex, findCandidates, findTips, isEffective, ms, summarize, type Advice, type Trial, type TrialIndex } from "./advice";
 import type { Compiled } from "./compile";
 import type { Plan } from "./plan";
@@ -66,12 +67,16 @@ export type Decision = { indexes: IndexSpec[] } | { summary: string };
 /** AI가 다음에 시험할 것을 정하고, 재 본 결과를 보고 다시 정한다. AI가 실패하면 남은 시험은 규칙이 이어받는다. */
 export async function analyze(context: AdviceContext, decide: ((trials: Trial[], plan: Plan) => Promise<Decision>) | null): Promise<Advice> {
   const { plan, trials, tips, tryIndexes, byRules } = await startAnalysis(context);
+  let limit: AiLimit | undefined;
   for (let turn = 0; decide && turn <= MAX_TRIALS; turn++) {
     context.onStep(turn === 0 ? "AI is reading the query plan" : "AI is reviewing the results");
-    const decision = await decide(trials, plan).catch((error: Error) => { context.onStep(`${error.message} Continuing with built-in rules`); });
+    const decision = await decide(trials, plan).catch((error: Error & { limit?: AiLimit }) => {
+      limit = error.limit;
+      context.onStep(`${error.message} Continuing with built-in rules`);
+    });
     if (!decision) break;
     if ("summary" in decision) return { by: "ai", summary: decision.summary, trials, tips };
     await tryIndexes(decision.indexes);
   }
-  return byRules();
+  return { ...(await byRules()), limit };
 }

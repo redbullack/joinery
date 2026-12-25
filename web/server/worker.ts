@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { z } from "zod";
-import { compile, SpecError } from "@/lib/compile";
+import { compile } from "@/lib/compile";
 import { assemble, draftByRules } from "@/lib/draft";
 import type { Plan } from "@/lib/plan";
 import { CATALOGS } from "@/lib/sample";
@@ -10,7 +10,7 @@ import { analyze, resolveIndexes } from "@/lib/trials";
 import { VISIBILITIES } from "@/lib/visibility";
 import { decide, trialResults } from "./advisor";
 import { AiError, createChat, isAiReady } from "./ai";
-import { spendAi } from "./ai-budget";
+import { checkAi, spendAi } from "./ai-budget";
 import { availableProviders, deleteAccount, getViewer, handleAuth } from "./auth";
 import { draftByAi } from "./draft-ai";
 import { describeError, handle, readBody } from "./http";
@@ -47,9 +47,13 @@ async function requireViewer(request: Request) {
 
 const prepare = (spec: QuerySpec) => ({ spec, catalog: CATALOGS[spec.source], compiled: compile(spec, CATALOGS[spec.source]) });
 
-const session: Handler = async (request) => Response.json({
-  viewer: await getViewer(request), aiReady: isAiReady(), providers: availableProviders(), turnstileKey: env.TURNSTILE_SITE_KEY ?? null,
-} satisfies Session);
+const session: Handler = async (request) => {
+  const viewer = await getViewer(request);
+  return Response.json({
+    viewer, aiReady: isAiReady(), aiLimit: isAiReady() ? await checkAi(request, viewer?.id) : null,
+    providers: availableProviders(), turnstileKey: env.TURNSTILE_SITE_KEY ?? null,
+  } satisfies Session);
+};
 
 const signIn: Handler = async (request) => {
   await limit(request, "login");
@@ -126,20 +130,21 @@ const draft: Handler = async (request) => {
   await limitViewer(request, "ai");
   const { message, spec } = await readBody(request, z.object({ message: z.string().trim().min(1).max(500), spec: querySpecSchema }));
   const catalog = CATALOGS[spec.source];
-  let notice: string | null = null;
+  let failure: AiError | null = null;
   if (isAiReady()) {
     try {
-      return Response.json({ by: "ai", spec: await draftByAi(await chatFor(request), message, catalog, spec), notice });
+      return Response.json({ by: "ai", spec: await draftByAi(await chatFor(request), message, catalog, spec), notice: null, limit: null });
     } catch (error) {
       if (!(error instanceof AiError)) throw error;
-      notice = error.message;
+      failure = error;
     }
   }
+  const [notice, limit] = [failure?.message ?? null, failure?.limit ?? null];
   const found = draftByRules(message, catalog);
-  if (!found) throw new SpecError(`${notice ? `${notice} ` : ""}I didn't understand that. Try naming a value and a grouping, like “monthly sales” or “top 5 regions by number of orders”.`);
+  if (!found) return Response.json({ limit, error: `${notice ? `${notice} ` : ""}I didn't understand that. Try naming a value and a grouping, like “monthly sales” or “top 5 regions by number of orders”.` }, { status: 422 });
   const drafted = assemble(found, catalog);
   compile(drafted, catalog);
-  return Response.json({ by: "rules", spec: drafted, notice });
+  return Response.json({ by: "rules", spec: drafted, notice, limit });
 };
 
 const listQueries: Handler = async (request) => {
