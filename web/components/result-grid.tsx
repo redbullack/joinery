@@ -1,9 +1,9 @@
 import type { OutputColumn } from "@/lib/compile";
 import { formatCell } from "@/lib/format";
-import type { Cell } from "@/lib/sources/types";
+import type { Cell } from "@/lib/source";
 
 export function ResultGrid({ columns, rows }: { columns: OutputColumn[]; rows: Cell[][] }) {
-  if (rows.length === 0) return <p className="py-10 text-center text-muted">조건에 맞는 행이 없습니다.</p>;
+  if (rows.length === 0) return <p className="py-10 text-center text-muted">No rows match the filters.</p>;
   return (
     <div className="relative max-h-[420px] overflow-auto">
       <table className="w-full text-left text-sm">

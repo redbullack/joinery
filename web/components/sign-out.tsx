@@ -1,11 +1,8 @@
 "use client";
 
-import { authClient } from "@/lib/auth-client";
+import { postJson } from "@/lib/format";
 
 export function SignOut() {
-  return (
-    <button type="button" className="cursor-pointer py-2 hover:underline" onClick={async () => { await authClient.signOut(); window.location.reload(); }}>
-      로그아웃
-    </button>
-  );
+  const signOut = async () => { await postJson("/api/auth/sign-out", {}).catch(() => {}); window.location.reload(); };
+  return <button type="button" className="cursor-pointer py-2 hover:underline" onClick={signOut}>Sign out</button>;
 }

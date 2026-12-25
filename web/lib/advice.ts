@@ -10,6 +10,7 @@ export type Trial = { indexes: TrialIndex[]; beforeMs: number; afterMs: number; 
 export type Advice = { by: "ai" | "rules"; summary: string; trials: Trial[]; tips: string[] };
 
 const LARGE_ROWS = 5000;
+const FILTER = "filter column";
 
 export function findCandidates(spec: QuerySpec, plan: Plan, catalog: Catalog): Candidate[] {
   const candidates: Candidate[] = [];
@@ -29,36 +30,36 @@ export function findCandidates(spec: QuerySpec, plan: Plan, catalog: Catalog): C
     const own = spec.filters.filter((filter) => filter.table === node.table);
     const equal = own.filter((filter) => filter.op === "eq").map((filter) => filter.column);
     const range = own.filter((filter) => ["gt", "gte", "lt", "lte"].includes(filter.op)).map((filter) => filter.column);
-    add(table, [...new Set([...equal, ...range.slice(0, 1)])], "조건으로 거르는 열");
+    add(table, [...new Set([...equal, ...range.slice(0, 1)])], FILTER);
 
     for (const join of spec.joins)
       for (const end of [join.from, join.to])
-        if (end.table === node.table) add(table, [end.column], "다른 테이블과 잇는 열");
+        if (end.table === node.table) add(table, [end.column], "join column");
   }
-  return candidates;
+  return candidates.sort((a, b) => Number(b.reason === FILTER) - Number(a.reason === FILTER)); // 조건 열이 행을 가장 많이 줄이므로 먼저 시험한다.
 }
 
 export function findTips(spec: QuerySpec, plan: Plan, compiled: Compiled): string[] {
   const nodes = walk(plan.root);
   const tips: string[] = [];
   if (spec.filters.length === 0 && spec.columns.some((column) => column.aggregate) && nodes.some((node) => node.kind === "full_scan" && node.rows >= LARGE_ROWS))
-    tips.push("조건이 없어 모든 행을 읽어 계산합니다. 기간을 좁히거나, 자주 보는 결과라면 미리 집계한 테이블을 두는 편이 좋습니다.");
+    tips.push("There is no filter, so every row is read. Narrow the period, or keep a pre-aggregated table if you check this often.");
   if (nodes.some((node) => node.spilled))
-    tips.push("메모리가 모자라 디스크를 함께 썼습니다. 보여줄 열이나 기간을 줄이면 빨라질 수 있습니다.");
+    tips.push("The query ran out of memory and used the disk. Fewer columns or a shorter period may make it faster.");
   if (nodes.some((node) => node.kind === "full_scan" && Math.max(node.rows, 1) / Math.max(node.estimatedRows, 1) > 10))
-    tips.push("DB가 예상한 행 수와 실제가 10배 넘게 다릅니다. 통계를 새로 모으면(ANALYZE) 더 나은 방법을 고를 수 있습니다.");
+    tips.push("The database misjudged the number of rows by more than 10×. Refreshing its statistics (ANALYZE) can lead to a better plan.");
   if (spec.filters.some((filter) => filter.op === "contains"))
-    tips.push("'포함' 조건은 일반 인덱스를 쓰지 못합니다. 값이 정해져 있다면 '같음'으로 바꿔 보세요.");
+    tips.push("“contains” cannot use a regular index. If you know the exact value, use “equals”.");
   if (spec.filters.some((filter) => filter.op === "like" && /^[%_]/.test(filter.value)))
-    tips.push("LIKE 값이 %나 _로 시작하면 일반 인덱스를 쓰지 못합니다. 앞부분을 알고 있다면 '김%'처럼 앞을 정해 주세요.");
-  if (compiled.warnings.length > 0) tips.push("속도와 별개로 결과가 중복 계산될 수 있습니다. 결과 위의 안내를 먼저 확인하세요.");
+    tips.push("A LIKE pattern that starts with % or _ cannot use a regular index. If you know how the value begins, write it first, like “Cord%”.");
+  if (compiled.warnings.length > 0) tips.push("Apart from speed, some values may be counted twice. Check the notice above the result first.");
   return tips;
 }
 
 export const isEffective = (trial: { beforeMs: number; afterMs: number; used: boolean }) =>
   trial.used && trial.afterMs < trial.beforeMs * 0.8;
 
-export const describeIndex = (index: TrialIndex) => `${index.tableLabel}의 ${index.columnLabels.join("+")}`;
+export const describeIndex = (index: TrialIndex) => `${index.tableLabel} (${index.columnLabels.join(" + ")})`;
 
 /** 가장 빨라진 시험을 고른다. 인덱스가 늘면 저장이 느려지므로, 더 많이 만드는 쪽은 30% 넘게 빠를 때만 택한다. */
 export function pickBest(trials: Trial[]): Trial | null {
@@ -69,17 +70,12 @@ export function pickBest(trials: Trial[]): Trial | null {
   }, null);
 }
 
-export const ms = (value: number) => (value >= 1000 ? `${(value / 1000).toFixed(2)}초` : `${value < 10 ? value.toFixed(1) : Math.round(value)}ms`);
+export const ms = (value: number) => (value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${value < 10 ? value.toFixed(1) : Math.round(value)} ms`);
 
-export function summarize(trials: Trial[], canTry: boolean, candidates: Candidate[], catalog: Catalog): string {
+export function summarize(trials: Trial[]): string {
   const best = pickBest(trials);
   if (best)
-    return `${best.indexes.map(describeIndex).join(", ")}에 인덱스를 만들면 ${ms(best.beforeMs)}에서 ${ms(best.afterMs)}로 줄어듭니다. 책의 찾아보기처럼 필요한 행만 바로 찾게 됩니다.`;
-  if (trials.length > 0) return "인덱스를 만들어 시험했지만 뚜렷하게 빨라지지 않았습니다. 지금 쿼리는 많은 행을 읽어야 해서 인덱스보다 범위를 줄이는 편이 낫습니다.";
-  if (candidates.length > 0 && !canTry) {
-    const table = catalog.tables.find((item) => item.name === candidates[0].table)!;
-    const labels = candidates[0].columns.map((name) => table.columns.find((column) => column.name === name)!.label);
-    return `${table.label}의 ${labels.join(", ")}에 인덱스를 두면 빨라질 수 있습니다. ${catalog.engine}은 인덱스를 만든 뒤 되돌릴 수 없어 효과를 직접 재지는 않았습니다.`;
-  }
-  return "지금 구성에서 눈에 띄게 느린 부분을 찾지 못했습니다.";
+    return `An index on ${best.indexes.map(describeIndex).join(" and ")} would cut the time from ${ms(best.beforeMs)} to ${ms(best.afterMs)}. Like the index of a book, it leads straight to the rows that are needed.`;
+  if (trials.length > 0) return "Indexes were tried, but none made a clear difference. This query has to read many rows, so narrowing the range will help more than an index.";
+  return "Nothing in this query stands out as slow.";
 }

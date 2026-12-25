@@ -1,6 +1,6 @@
 import type { OutputColumn } from "./compile";
 import { formatCell } from "./format";
-import type { Cell } from "./sources/types";
+import type { Cell } from "./source";
 import type { ChartSettings, Merge } from "./spec";
 
 const MAX_CATEGORIES = 30;

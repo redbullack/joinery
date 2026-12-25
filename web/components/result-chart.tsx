@@ -4,11 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { chartData, moveAxis, resolveAxes, type Axes, type ChartColumn, type ChartData } from "@/lib/chart";
 import type { OutputColumn } from "@/lib/compile";
 import { formatCompact } from "@/lib/format";
-import type { Cell } from "@/lib/sources/types";
+import type { Cell } from "@/lib/source";
 import { MERGES, type ChartSettings, type Merge } from "@/lib/spec";
 
 const HEIGHT = 320;
-const MERGE_LABEL: Record<Merge, string> = { sum: "합계", avg: "평균", min: "최솟값", max: "최댓값" };
+const MERGE_LABEL: Record<Merge, string> = { sum: "Sum", avg: "Average", min: "Minimum", max: "Maximum" };
 const colorOf = (index: number) => `var(--c${index + 1})`;
 
 type Props = { columns: OutputColumn[]; rows: Cell[][]; settings?: ChartSettings; onChange?: (settings: ChartSettings) => void };
@@ -18,7 +18,7 @@ export function ResultChart({ columns, rows, settings, onChange }: Props) {
   const [local, setLocal] = useState(settings);
   const chosen = onChange ? settings : local;
   const axes = resolveAxes(columns, chosen);
-  if (!axes) return <p className="py-10 text-center text-muted">차트에는 숫자 열과 기준이 될 다른 열이 하나씩 필요합니다.</p>;
+  if (!axes) return <p className="py-10 text-center text-muted">A chart needs one number column and one other column to group by.</p>;
 
   const data = chartData(rows, axes);
   const update = (change: ChartSettings) => (onChange ?? setLocal)({ ...chosen, ...change });
@@ -29,24 +29,24 @@ export function ResultChart({ columns, rows, settings, onChange }: Props) {
   return (
     <div>
       <div className="mb-5 flex flex-wrap gap-x-4 gap-y-2">
-        <Choice label="X축" value={axes.x.id} options={asOptions(options)} onChange={pickAxis("x")} />
-        <Choice label="Y축" value={axes.y.id} options={asOptions(options)} onChange={pickAxis("y")} />
+        <Choice label="X axis" value={axes.x.id} options={asOptions(options)} onChange={pickAxis("x")} />
+        <Choice label="Y axis" value={axes.y.id} options={asOptions(options)} onChange={pickAxis("y")} />
         {axes.colorOptions.length > 0 && (
-          <Choice label="색 구분" value={axes.color?.id ?? "none"} options={[["none", "없음"], ...asOptions(axes.colorOptions)]} onChange={(color) => update({ color })} />
+          <Choice label="Color" value={axes.color?.id ?? "none"} options={[["none", "None"], ...asOptions(axes.colorOptions)]} onChange={(color) => update({ color })} />
         )}
         {!axes.horizontal && (
-          <Choice label="모양" value={axes.mark} options={[["line", "선"], ["bar", "막대"]]} onChange={(mark) => update({ mark: mark as "line" | "bar" })} />
+          <Choice label="Shape" value={axes.mark} options={[["line", "Line"], ["bar", "Bar"]]} onChange={(mark) => update({ mark: mark as "line" | "bar" })} />
         )}
         {data.merged && (
-          <Choice label="겹치는 값" value={axes.merge} options={MERGES.map((merge) => [merge, MERGE_LABEL[merge]] as const)} onChange={(merge) => update({ merge: merge as Merge })} />
+          <Choice label="Overlapping values" value={axes.merge} options={MERGES.map((merge) => [merge, MERGE_LABEL[merge]] as const)} onChange={(merge) => update({ merge: merge as Merge })} />
         )}
       </div>
       {axes.horizontal ? <Bars axes={axes} data={data} /> : <Plot axes={axes} data={data} />}
       <p className="mt-3 text-sm text-muted empty:hidden">
         {[
-          data.keys.length < data.totalKeys && `${axes.axis.label} ${data.totalKeys.toLocaleString()}개 가운데 앞의 ${data.keys.length}개를 그렸습니다.`,
-          data.series.length < data.totalSeries && `${axes.color?.label} ${data.totalSeries.toLocaleString()}개 가운데 값이 큰 ${data.series.length}개를 그렸습니다.`,
-          data.merged && `한 자리에 여러 행이 겹쳐 ${MERGE_LABEL[axes.merge]} 하나로 묶었습니다.`,
+          data.keys.length < data.totalKeys && `${axes.axis.label}: showing the first ${data.keys.length} of ${data.totalKeys.toLocaleString("en-US")}.`,
+          data.series.length < data.totalSeries && `${axes.color?.label}: showing the ${data.series.length} largest of ${data.totalSeries.toLocaleString("en-US")}.`,
+          data.merged && `Several rows share the same spot, so they are combined (${MERGE_LABEL[axes.merge].toLowerCase()}).`,
         ].filter(Boolean).join(" ")}
       </p>
     </div>
@@ -82,7 +82,7 @@ function Bars({ axes, data }: { axes: Axes; data: ChartData }) {
                 return amount === undefined ? null : (
                   <div key={item.name} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
                     <span className={`h-4 rounded-r ${amount < 0 ? "opacity-50" : ""}`} style={{ width: `${(100 * Math.abs(amount)) / limit}%`, background: colorOf(index) }} />
-                    <span className="min-w-28 text-right tabular-nums">{amount.toLocaleString("ko-KR")}</span>
+                    <span className="min-w-28 text-right tabular-nums">{amount.toLocaleString("en-US")}</span>
                   </div>
                 );
               })}
@@ -138,12 +138,12 @@ function Plot({ axes, data: { keys, series } }: { axes: Axes; data: ChartData })
         {current !== null && <span className="text-muted">{keys[current]}</span>}
         {series.map((item, index) => (
           <Legend key={item.name} color={colorOf(index)}>
-            {item.name} {current !== null && <b className="tabular-nums">{item.points.get(keys[current])?.toLocaleString("ko-KR") ?? "—"}</b>}
+            {item.name} {current !== null && <b className="tabular-nums">{item.points.get(keys[current])?.toLocaleString("en-US") ?? "—"}</b>}
           </Legend>
         ))}
       </figcaption>
       <div ref={box} onPointerMove={(event) => pick(event.clientX)} onPointerDown={(event) => pick(event.clientX)} onPointerLeave={() => setActive(null)}>
-        <svg width={width} height={HEIGHT} role="img" aria-label={`${axes.axis.label}에 따른 ${axes.value.label}`} className="block max-w-full text-[13px]">
+        <svg width={width} height={HEIGHT} role="img" aria-label={`${axes.value.label} by ${axes.axis.label}`} className="block max-w-full text-[13px]">
           {bar && shown !== null && <rect x={x(shown) - band / 2} y={pad.top} width={band} height={HEIGHT - pad.top - pad.bottom} fill="var(--panel)" />}
           {ticks.map((tick) => (
             <g key={tick}>

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { Viewer } from "@/lib/auth";
+import type { Viewer } from "@/lib/saved";
 import { SignOut } from "./sign-out";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -14,8 +14,8 @@ export function SiteHeader({ viewer }: { viewer: Viewer | null }) {
         Joinery
       </Link>
       <nav className="flex gap-4 text-sm">
-        <Link href="/" className="py-2 hover:underline">새 쿼리</Link>
-        <Link href="/library" className="py-2 hover:underline">보관함</Link>
+        <Link href="/" className="py-2 hover:underline">New query</Link>
+        <Link href="/library" className="py-2 hover:underline">Library</Link>
       </nav>
       <div className="ml-auto flex items-center gap-3 text-sm">
         {viewer ? (
@@ -24,7 +24,7 @@ export function SiteHeader({ viewer }: { viewer: Viewer | null }) {
             <SignOut />
           </>
         ) : (
-          <Link href="/login" className="button">로그인</Link>
+          <Link href="/login" className="button">Sign in</Link>
         )}
         <ThemeToggle />
       </div>

@@ -1,17 +1,21 @@
-import type { Metadata } from "next";
-import { redirect } from "next/navigation";
+"use client";
+
+import { Suspense, useEffect } from "react";
 import { LoginForm } from "@/components/login-form";
 import { SiteHeader } from "@/components/site-header";
-import { getViewer } from "@/lib/auth";
+import { useSession } from "@/lib/session";
 
-export const metadata: Metadata = { title: "로그인" };
-
-export default async function LoginPage() {
-  if (await getViewer()) redirect("/");
+export default function LoginPage() {
+  const session = useSession();
+  const signedIn = Boolean(session?.viewer);
+  useEffect(() => { if (signedIn) window.location.replace("/"); }, [signedIn]);
   return (
     <>
+      <title>Sign in · Joinery</title>
       <SiteHeader viewer={null} />
-      <main className="mx-auto w-full max-w-sm px-4 py-16"><LoginForm /></main>
+      <main className="mx-auto w-full max-w-sm px-4 py-16">
+        <Suspense>{session && !signedIn && <LoginForm available={session.providers} />}</Suspense>
+      </main>
     </>
   );
 }

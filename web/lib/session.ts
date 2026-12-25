@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
-import type { Viewer } from "./auth";
+import type { Viewer } from "./saved";
 
-export type Session = { viewer: Viewer | null; aiReady: boolean };
+export const PROVIDERS = ["google", "github"] as const;
+export type Provider = (typeof PROVIDERS)[number];
+/** turnstileKey는 봇 확인에 쓰는 공개 키다. 준비되지 않았으면 null이다. */
+export type Session = { viewer: Viewer | null; aiReady: boolean; providers: Provider[]; turnstileKey: string | null };
 
-/** 공개 버전의 화면은 미리 만든 파일이라 서버에서 데이터를 채울 수 없다. 화면이 열린 뒤 읽는다. 읽기 전에는 undefined, 실패하면 fallback이다. */
+/** 화면은 미리 만든 파일이라 서버에서 데이터를 채울 수 없다. 화면이 열린 뒤 읽는다. 읽기 전에는 undefined, 실패하면 fallback이다. */
 export function useJson<Value>(url: string | null, fallback: Value): Value | undefined {
   const [loaded, setLoaded] = useState<{ url: string; value: Value }>();
   useEffect(() => {
@@ -18,5 +21,5 @@ export function useJson<Value>(url: string | null, fallback: Value): Value | und
   return loaded?.url === url ? loaded.value : undefined;
 }
 
-const SIGNED_OUT: Session = { viewer: null, aiReady: false };
+const SIGNED_OUT: Session = { viewer: null, aiReady: false, providers: [], turnstileKey: null };
 export const useSession = () => useJson<Session>("/api/session", SIGNED_OUT);

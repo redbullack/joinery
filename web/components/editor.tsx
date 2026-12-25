@@ -7,7 +7,8 @@ import { addTable, resultKey } from "@/lib/edit";
 import { formatCell } from "@/lib/format";
 import { runQuery } from "@/lib/run-query";
 import type { QueryResult } from "@/lib/saved";
-import { emptySpec, querySpecSchema, type Catalog, type QuerySpec, type SourceId } from "@/lib/spec";
+import { CATALOGS } from "@/lib/sample";
+import { emptySpec, querySpecSchema, SOURCE_IDS, type Catalog, type QuerySpec } from "@/lib/spec";
 import { ms } from "@/lib/advice";
 import { Canvas } from "./canvas";
 import { ChatBox } from "./chat-box";
@@ -18,7 +19,7 @@ import { ResultGrid } from "./result-grid";
 import { Tabs } from "./result-tabs";
 import { SaveDialog, type Existing } from "./save-dialog";
 
-type Props = { catalogs: Catalog[]; initialSpec: QuerySpec; existing: Existing | null; signedIn: boolean; aiReady: boolean };
+type Props = { initialSpec: QuerySpec; existing: Existing | null; signedIn: boolean; aiReady: boolean; turnstileKey: string | null };
 
 const STASH_KEY = "joinery-draft"; // 로그인하러 갔다 와도 만들던 노드를 잃지 않게 한다.
 const MAX_HISTORY = 50;
@@ -26,7 +27,7 @@ const MAX_HISTORY = 50;
 type Result = QueryResult & { key: string };
 type Snapshot = { spec: QuerySpec; existing: Existing | null; result: Result | null };
 
-export function Editor({ catalogs, initialSpec, existing: initialExisting, signedIn, aiReady }: Props) {
+export function Editor({ initialSpec, existing: initialExisting, signedIn, aiReady, turnstileKey }: Props) {
   const [spec, setSpec] = useState(initialSpec);
   const [history, setHistory] = useState<Snapshot[]>([]);
   const [existing, setExisting] = useState(initialExisting);
@@ -36,7 +37,7 @@ export function Editor({ catalogs, initialSpec, existing: initialExisting, signe
   const [error, setError] = useState<string | null>(null);
   const latestRun = useRef(0);
 
-  const catalog = catalogs.find((item) => item.source === spec.source)!;
+  const catalog = CATALOGS[spec.source];
   const key = resultKey(spec);
   const compiled = useMemo(() => {
     try { return { ok: true as const, ...compile(spec, catalog) }; }
@@ -73,10 +74,19 @@ export function Editor({ catalogs, initialSpec, existing: initialExisting, signe
     setResult((current) => current ?? previous.result); // 비운 것을 되돌리면 그때의 결과도 다시 보여준다.
     setHistory(history.slice(0, -1));
   };
-  const clear = (source: SourceId) => {
-    change(() => emptySpec(source));
+  const clear = () => {
+    change((current) => emptySpec(current.source));
     latestRun.current++; // 실행 중이던 결과가 빈 화면에 나타나지 않게 한다.
     setRunning(false); setResult(null); setExisting(null); setError(null);
+  };
+  /** 두 DB에 같은 데이터가 있다. 노드는 그대로 두고 다른 DB에서 다시 실행해 비교할 수 있게 한다. */
+  const switchSource = (source: QuerySpec["source"]) => {
+    if (source === spec.source) return;
+    const next = { ...spec, source };
+    change(() => next);
+    latestRun.current++;
+    setRunning(false); setResult(null); setError(null);
+    if (isComplete(next)) void run(next);
   };
   const canRun = compiled.ok && !running;
 
@@ -95,9 +105,9 @@ export function Editor({ catalogs, initialSpec, existing: initialExisting, signe
           if (parsed.success) { first = parsed.data; setSpec(first); setFitKey("restored"); }
         } catch { /* 읽을 수 없으면 무시한다. */ }
       }
-      if (isComplete(first, catalogs)) void run(first);
+      if (isComplete(first)) void run(first);
     });
-  }, [initialSpec, catalogs, run, signedIn]);
+  }, [initialSpec, run, signedIn]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -114,19 +124,18 @@ export function Editor({ catalogs, initialSpec, existing: initialExisting, signe
       <aside className="space-y-8 border-line p-4 max-lg:border-b lg:border-r">
         <ChatBox spec={spec} aiReady={aiReady} onDraft={replace} />
         <section className="text-sm">
-          <h2 className="text-base font-semibold">직접 만들기</h2>
-          <p className="mt-3 mb-1.5 text-muted">1. DB 고르기</p>
+          <h2 className="text-base font-semibold">Build it yourself</h2>
+          <p className="mt-3 mb-1.5 text-muted">1. Choose a database</p>
           <div className="grid grid-cols-2 gap-2">
-            {catalogs.map((item) => (
-              <button key={item.source} type="button" aria-pressed={item.source === spec.source}
-                onClick={() => { if (item.source !== spec.source) clear(item.source); }}
+            {SOURCE_IDS.map((source) => CATALOGS[source]).map((item) => (
+              <button key={item.source} type="button" aria-pressed={item.source === spec.source} onClick={() => switchSource(item.source)}
                 className="cursor-pointer rounded-md border border-line px-3 py-2 text-left hover:border-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-page">
                 <span className="block font-medium">{item.title}</span>
                 <span className="block text-xs opacity-75">{item.engine}</span>
               </button>
             ))}
           </div>
-          <p className="mt-5 mb-1.5 text-muted">2. 테이블 놓기</p>
+          <p className="mt-5 mb-1.5 text-muted">2. Add tables</p>
           <ul className="space-y-1.5">
             {catalog.tables.map((table) => (
               <li key={table.name}>
@@ -139,24 +148,24 @@ export function Editor({ catalogs, initialSpec, existing: initialExisting, signe
               </li>
             ))}
           </ul>
-          <p className="mt-5 text-muted">3. 노드에서 볼 열을 체크하고, 열 옆의 점을 끌어 다른 테이블과 이으세요.</p>
+          <p className="mt-5 text-muted">3. Check the columns to show, and drag the dot next to a column to link another table.</p>
         </section>
       </aside>
 
       <main className="flex min-w-0 flex-col">
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
-          <h1 className="mr-auto min-w-0 truncate font-semibold">{existing?.title ?? "새 쿼리"}</h1>
-          <button type="button" className="button" onClick={undo} disabled={history.length === 0}>되돌리기</button>
-          <button type="button" className="button" title="노드를 모두 비웁니다. 되돌리기로 살릴 수 있습니다." onClick={() => clear(spec.source)} disabled={spec.tables.length === 0}>초기화</button>
+          <h1 className="mr-auto min-w-0 truncate font-semibold">{existing?.title ?? "New query"}</h1>
+          <button type="button" className="button" onClick={undo} disabled={history.length === 0}>Undo</button>
+          <button type="button" className="button" title="Clears every node. Undo brings them back." onClick={clear} disabled={spec.tables.length === 0}>Reset</button>
           {signedIn
             ? <SaveDialog spec={spec} disabled={!compiled.ok} existing={existing} onSaved={setExisting} />
-            : <Link href="/login" className="button" onClick={() => sessionStorage.setItem(STASH_KEY, JSON.stringify(spec))}>로그인하고 저장</Link>}
-          <button type="button" className="button button-primary min-w-20" disabled={!canRun} title="Ctrl+Enter" onClick={() => void run(spec)}>{running ? "실행 중" : "실행"}</button>
+            : <Link href="/login" className="button" onClick={() => sessionStorage.setItem(STASH_KEY, JSON.stringify(spec))}>Sign in to save</Link>}
+          <button type="button" className="button button-primary min-w-20" disabled={!canRun} title="Ctrl+Enter" onClick={() => void run(spec)}>{running ? "Running" : "Run"}</button>
         </div>
         <div className="relative h-[430px] shrink-0 border-b border-line">
           <Canvas spec={spec} catalog={catalog} fitKey={fitKey} onChange={change} />
           {spec.tables.length === 0 && (
-            <p className="pointer-events-none absolute inset-0 grid place-items-center px-6 text-center text-lg text-muted">왼쪽에서 테이블을 고르면 여기에 놓입니다</p>
+            <p className="pointer-events-none absolute inset-0 grid place-items-center px-6 text-center text-lg text-muted">Pick a table on the left to place it here</p>
           )}
         </div>
         <div className="min-w-0 px-4 pb-10">
@@ -164,11 +173,11 @@ export function Editor({ catalogs, initialSpec, existing: initialExisting, signe
           {compiled.ok && compiled.warnings.map((warning) => <Notice key={warning}>{warning}</Notice>)}
           {error && <Notice alert>{error}</Notice>}
           <Tabs
-            aside={result && <span aria-live="polite">{stale ? "구성이 바뀌었습니다. 다시 실행해 주세요" : describeResult(result)}</span>}
+            aside={result && <span aria-live="polite">{stale ? "The nodes have changed. Run again" : describeResult(result)}</span>}
             tabs={[
-              { name: "표", content: result ? <div className={stale ? "opacity-50" : ""}><ResultGrid columns={result.columns} rows={result.rows} /></div> : <Empty running={running} /> },
-              { name: "차트", content: result ? <div className={stale ? "opacity-50" : ""}><ResultChart columns={result.columns} rows={result.rows} settings={spec.chart} onChange={(chart) => change((current) => ({ ...current, chart }))} /></div> : <Empty running={running} /> },
-              { name: "성능", content: compiled.ok ? <Performance key={key} spec={spec} catalog={catalog} /> : <Empty running={false} /> },
+              { name: "Table", content: result ? <div className={stale ? "opacity-50" : ""}><ResultGrid columns={result.columns} rows={result.rows} /></div> : <Empty running={running} /> },
+              { name: "Chart", content: result ? <div className={stale ? "opacity-50" : ""}><ResultChart columns={result.columns} rows={result.rows} settings={spec.chart} onChange={(chart) => change((current) => ({ ...current, chart }))} /></div> : <Empty running={running} /> },
+              { name: "Performance", content: compiled.ok ? <Performance key={key} spec={spec} catalog={catalog} turnstileKey={turnstileKey} /> : <Empty running={false} /> },
               { name: "SQL", content: compiled.ok ? <SqlView spec={spec} catalog={catalog} /> : <Empty running={false} /> },
             ]}
           />
@@ -182,8 +191,8 @@ export function Editor({ catalogs, initialSpec, existing: initialExisting, signe
   );
 }
 
-function isComplete(spec: QuerySpec, catalogs: Catalog[]) {
-  try { compile(spec, catalogs.find((item) => item.source === spec.source)!); return true; } catch { return false; }
+function isComplete(spec: QuerySpec) {
+  try { compile(spec, CATALOGS[spec.source]); return true; } catch { return false; }
 }
 
 function Notice({ alert = false, children }: { alert?: boolean; children: string }) {
@@ -191,18 +200,18 @@ function Notice({ alert = false, children }: { alert?: boolean; children: string
 }
 
 function Empty({ running }: { running: boolean }) {
-  return <p className="py-10 text-center text-muted">{running ? "실행하고 있습니다" : "노드를 완성하고 실행하면 결과가 나옵니다"}</p>;
+  return <p className="py-10 text-center text-muted">{running ? "Running the query" : "Complete the nodes and run to see the result"}</p>;
 }
 
 /** DB가 알려 주면 읽은 행 수도 보여준다. 적은 행을 얻으려고 많은 행을 읽는 쿼리가 느린 쿼리다. */
 function describeResult({ rows, ms: elapsed, rowsRead, cached, local }: QueryResult) {
-  const parts = [`${rows.length.toLocaleString()}행`, cached ? "저장해 둔 결과" : ms(elapsed)];
-  if (rowsRead) parts.push(`${cached ? "처음에 " : ""}DB가 읽은 행 ${rowsRead.toLocaleString()}`);
-  if (local) parts.push("한도가 끝나 브라우저에서 실행");
+  const parts = [`${rows.length.toLocaleString("en-US")} rows`, cached ? "cached result" : ms(elapsed)];
+  if (rowsRead) parts.push(`${rowsRead.toLocaleString("en-US")} rows read${cached ? " the first time" : ""}`);
+  if (local) parts.push("run in your browser because today's quota is used up");
   return parts.join(", ");
 }
 
-const ENGINES = ["PostgreSQL", "MySQL", "SQLite"] as const;
+const ENGINES = ["SQLite", "PostgreSQL"] as const;
 
 /** 같은 노드를 DB마다 어떻게 쓰는지 바꿔 가며 볼 수 있다. */
 export function SqlView({ spec, catalog }: { spec: QuerySpec; catalog: Catalog }) {
@@ -210,15 +219,15 @@ export function SqlView({ spec, catalog }: { spec: QuerySpec; catalog: Catalog }
   const { sql, values } = compile(spec, { ...catalog, engine });
   return (
     <div className="space-y-3 text-sm">
-      <div role="group" aria-label="SQL 문법" className="flex flex-wrap items-center gap-2">
+      <div role="group" aria-label="SQL dialect" className="flex flex-wrap items-center gap-2">
         {ENGINES.map((item) => (
           <button key={item} type="button" aria-pressed={item === engine} onClick={() => setEngine(item)}
             className="cursor-pointer rounded-md border border-line px-3 py-1.5 hover:border-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-page">{item}</button>
         ))}
-        <span className="text-muted">{engine === catalog.engine ? "실제로 실행하는 SQL입니다." : `${engine}라면 이렇게 씁니다.`}</span>
+        <span className="text-muted">{engine === catalog.engine ? "This is the SQL that runs." : `This is how ${engine} would write it.`}</span>
       </div>
       <pre className="overflow-x-auto rounded-md bg-panel p-4 font-mono leading-relaxed">{sql}</pre>
-      {values.length > 0 && <p className="text-muted">따로 넘기는 값: {values.map((value, index) => `${index + 1}번 ${formatCell(value)}`).join(", ")}</p>}
+      {values.length > 0 && <p className="text-muted">Values passed separately: {values.map((value, index) => `(${index + 1}) ${formatCell(value)}`).join(", ")}</p>}
     </div>
   );
 }

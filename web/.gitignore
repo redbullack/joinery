@@ -42,9 +42,10 @@ yarn-error.log*
 next-env.d.ts
 AGENTS.md
 
-# Cloudflare 공개 버전
+# Cloudflare
 /.wrangler/
-/.cloudflare/
-/public/sample/
+/.generated/
+/public/sample.sqlite
 .dev.vars*
+/deploy.env
 /wrangler.deploy.json

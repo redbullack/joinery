@@ -1,4 +1,4 @@
-/** PostgreSQL, MySQL, SQLite의 실행계획을 화면과 분석에서 함께 쓰는 한 가지 형태로 바꾼다. */
+/** PostgreSQL과 SQLite의 실행계획을 화면과 분석에서 함께 쓰는 한 가지 형태로 바꾼다. */
 
 export type PlanKind = "full_scan" | "index_scan" | "join" | "sort" | "aggregate" | "other";
 
@@ -28,22 +28,23 @@ type PgNode = {
 };
 
 const PG_TITLE: Record<string, [PlanKind, string]> = {
-  "Seq Scan": ["full_scan", "테이블 전체 읽기"],
-  "Index Scan": ["index_scan", "인덱스로 찾기"],
-  "Index Only Scan": ["index_scan", "인덱스만 읽기"],
-  "Bitmap Heap Scan": ["index_scan", "인덱스로 모아 읽기"],
-  "Bitmap Index Scan": ["index_scan", "인덱스 검색"],
-  "Nested Loop": ["join", "하나씩 찾아 연결"],
-  "Hash Join": ["join", "묶음으로 연결"],
-  "Merge Join": ["join", "정렬해서 연결"],
-  Sort: ["sort", "정렬"],
-  "Incremental Sort": ["sort", "부분 정렬"],
-  Aggregate: ["aggregate", "묶어서 계산"],
-  Hash: ["other", "연결할 목록 준비"],
-  Limit: ["other", "앞에서부터 자르기"],
-  Gather: ["other", "나눠 한 일 모으기"],
-  "Gather Merge": ["other", "나눠 한 일 순서대로 모으기"],
-  Memoize: ["other", "찾은 값 기억"],
+  "Seq Scan": ["full_scan", "Read the whole table"],
+  "Index Scan": ["index_scan", "Find by index"],
+  "Index Only Scan": ["index_scan", "Read the index only"],
+  "Bitmap Heap Scan": ["index_scan", "Read rows found by index"],
+  "Bitmap Index Scan": ["index_scan", "Search the index"],
+  "Nested Loop": ["join", "Join row by row"],
+  "Hash Join": ["join", "Join by hash"],
+  "Merge Join": ["join", "Join sorted rows"],
+  Sort: ["sort", "Sort"],
+  "Incremental Sort": ["sort", "Partial sort"],
+  Aggregate: ["aggregate", "Group and calculate"],
+  Hash: ["other", "Prepare the join list"],
+  Limit: ["other", "Keep the first rows"],
+  Gather: ["other", "Combine parallel work"],
+  "Gather Merge": ["other", "Combine parallel work in order"],
+  Materialize: ["other", "Keep rows in memory"],
+  Memoize: ["other", "Remember lookups"],
 };
 
 export function fromPostgres(json: { Plan: PgNode; "Execution Time": number }): Plan {
@@ -72,61 +73,6 @@ export function fromPostgres(json: { Plan: PgNode; "Execution Time": number }): 
   return { totalMs: json["Execution Time"], root: convert(json.Plan, 1).node };
 }
 
-type MyNode = {
-  operation: string; access_type?: string; alias?: string; table_name?: string; index_name?: string;
-  actual_rows?: number; estimated_rows?: number; actual_loops?: number; actual_last_row_ms?: number; inputs?: MyNode[];
-};
-
-const MY_TITLE: Record<string, [PlanKind, string]> = {
-  table: ["full_scan", "테이블 전체 읽기"],
-  index: ["index_scan", "인덱스로 찾기"],
-  join: ["join", "연결"],
-  sort: ["sort", "정렬"],
-  temp_table_aggregate: ["aggregate", "묶어서 계산"],
-  aggregate: ["aggregate", "묶어서 계산"],
-  limit: ["other", "앞에서부터 자르기"],
-};
-
-export function fromMySql(root: MyNode): Plan {
-  const convert = (node: MyNode): { node: PlanNode; totalMs: number } => {
-    // MySQL은 조건 검사를 별도 단계로 보여준다. 읽는 단계에 합쳐 PostgreSQL과 같은 모양으로 만든다.
-    if (node.access_type === "filter" && node.inputs?.length === 1) {
-      const inner = convert(node.inputs[0]);
-      const kept = Math.round((node.actual_rows ?? 0) * (node.actual_loops ?? 1));
-      const totalMs = (node.actual_last_row_ms ?? 0) * (node.actual_loops ?? 1);
-      return {
-        totalMs,
-        node: {
-          ...inner.node, rows: kept, removedRows: Math.max(inner.node.rows - kept, 0),
-          estimatedRows: (node.estimated_rows ?? kept) * (node.actual_loops ?? 1),
-          selfMs: inner.node.selfMs + Math.max(totalMs - inner.totalMs, 0),
-        },
-      };
-    }
-    const children = (node.inputs ?? []).map(convert);
-    const loops = node.actual_loops ?? 1;
-    const totalMs = (node.actual_last_row_ms ?? 0) * loops;
-    const rows = Math.round((node.actual_rows ?? 0) * loops);
-    const temporary = node.table_name?.startsWith("<");
-    const [kind, title] = temporary ? (["other", "중간 결과 읽기"] as const) : MY_TITLE[node.access_type ?? ""] ?? ["other", node.operation];
-    return {
-      totalMs,
-      node: {
-        kind, title, loops, rows,
-        table: temporary ? null : node.alias ?? null,
-        index: node.index_name ?? null,
-        estimatedRows: node.estimated_rows === undefined ? rows : node.estimated_rows * loops,
-        removedRows: 0,
-        selfMs: Math.max(totalMs - children.reduce((sum, child) => sum + child.totalMs, 0), 0),
-        spilled: false,
-        children: children.map((child) => child.node),
-      },
-    };
-  };
-  const { node, totalMs } = convert(root);
-  return { totalMs, root: node };
-}
-
 export type SqliteStep = { id: number; parent: number; detail: string };
 
 /** SQLite의 EXPLAIN QUERY PLAN은 위에서 아래로 진행하는 단계 목록이고 시간이 없다. 전체 시간만 따로 재서 붙인다. */
@@ -138,14 +84,14 @@ export function fromSqlite(steps: SqliteStep[], totalMs: number, rowsOf: (alias:
     const children = steps.filter((step) => step.parent === id).map(convert);
     const [, verb, table] = /^(SCAN|SEARCH) (\w+)/.exec(detail) ?? [];
     const index = /INDEX (\w+)/.exec(detail)?.[1] ?? null;
-    if (verb === "SCAN") return node("full_scan", index ? "인덱스 전체 읽기" : "테이블 전체 읽기", { table, index, rows: rowsOf(table), estimatedRows: rowsOf(table), children });
-    if (detail.includes("AUTOMATIC")) return node("full_scan", "전체를 읽어 임시 인덱스를 만들고 찾기", { table, rows: rowsOf(table), estimatedRows: rowsOf(table), children });
-    if (verb === "SEARCH") return node("index_scan", detail.includes("PRIMARY KEY") ? "번호로 하나씩 찾기" : "인덱스로 찾기", { table, index, children });
-    if (detail.includes("GROUP BY")) return node("aggregate", "묶어서 계산", { children });
-    if (detail.includes("ORDER BY")) return node("sort", "정렬", { children });
-    if (detail.includes("DISTINCT")) return node("aggregate", "겹치는 값 빼기", { children });
-    if (detail.includes("BLOOM FILTER")) return node("other", "없는 값을 미리 거르기", { children });
+    if (verb === "SCAN") return node("full_scan", index ? "Read the whole index" : "Read the whole table", { table, index, rows: rowsOf(table), estimatedRows: rowsOf(table), children });
+    if (detail.includes("AUTOMATIC")) return node("full_scan", "Read everything into a temporary index", { table, rows: rowsOf(table), estimatedRows: rowsOf(table), children });
+    if (verb === "SEARCH") return node("index_scan", detail.includes("PRIMARY KEY") ? "Find by ID" : "Find by index", { table, index, children });
+    if (detail.includes("GROUP BY")) return node("aggregate", "Group and calculate", { children });
+    if (detail.includes("ORDER BY")) return node("sort", "Sort", { children });
+    if (detail.includes("DISTINCT")) return node("aggregate", "Remove duplicates", { children });
+    if (detail.includes("BLOOM FILTER")) return node("other", "Skip values with no match", { children });
     return node("other", detail, { children });
   };
-  return { totalMs, untimed: true, root: node("other", "결과", { children: steps.filter((step) => step.parent === 0).map(convert) }) };
+  return { totalMs, untimed: true, root: node("other", "Result", { children: steps.filter((step) => step.parent === 0).map(convert) }) };
 }

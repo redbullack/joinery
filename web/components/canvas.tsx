@@ -19,7 +19,7 @@ type TableNodeType = Node<TableNodeData, "table">;
 type JoinEdgeType = Edge<{ join: SpecJoin; fromLabel: string }, "join">;
 
 const CanvasContext = createContext<Pick<CanvasProps, "onChange" | "readOnly">>({});
-const KIND_LABEL: Record<ColumnKind, string> = { number: "숫자", text: "글자", date: "날짜", datetime: "일시" };
+const KIND_LABEL: Record<ColumnKind, string> = { number: "number", text: "text", date: "date", datetime: "time" };
 const NODE_TYPES = { table: TableNode };
 const EDGE_TYPES = { join: JoinEdge };
 
@@ -117,24 +117,24 @@ function TableNode({ id, data: { table, chosen } }: NodeProps<TableNodeType>) {
       <div className="flex items-center gap-2 rounded-t-md py-2 pr-1 pl-3" style={{ background: `color-mix(in oklab, ${color} 18%, var(--page))` }}>
         <span className="min-w-0 flex-1">
           <span className="block font-semibold">{table.label}</span>
-          <span className="block truncate font-mono text-xs text-muted">{table.name}, {Math.round(table.rows).toLocaleString()}행</span>
+          <span className="block truncate font-mono text-xs text-muted">{table.name}, {table.rows.toLocaleString("en-US")} rows</span>
         </span>
         {!readOnly && (
-          <button type="button" aria-label={`${table.label} 노드 지우기`} onClick={() => onChange?.((spec) => removeTable(spec, id))}
+          <button type="button" aria-label={`Remove ${table.label}`} onClick={() => onChange?.((spec) => removeTable(spec, id))}
             className="nodrag size-8 cursor-pointer rounded text-lg leading-none text-muted hover:bg-page hover:text-ink">×</button>
         )}
       </div>
       <ul className="py-1">
         {table.columns.map((column) => (
           <li key={column.name} className="relative">
-            <Handle type="source" position={Position.Left} id={`${column.name}:left`} isConnectable={!readOnly} aria-label={`${column.label} 왼쪽에서 잇기`} />
+            <Handle type="source" position={Position.Left} id={`${column.name}:left`} isConnectable={!readOnly} aria-label={`Link ${column.label} from the left`} />
             <label className={`nodrag flex items-center gap-2 px-3 py-1.5 ${readOnly ? "" : "cursor-pointer hover:bg-panel"}`}>
               <input type="checkbox" className="size-4 shrink-0" style={{ accentColor: color }} disabled={readOnly}
                 checked={chosen.includes(column.name)} onChange={() => onChange?.((spec) => toggleColumn(spec, id, column.name))} />
               <span className="min-w-0 flex-1 truncate" title={column.name}>{column.label}</span>
-              <span className="text-xs text-muted">{column.unique ? "고유 " : ""}{KIND_LABEL[column.kind]}</span>
+              <span className="text-xs text-muted">{column.unique ? "unique " : ""}{KIND_LABEL[column.kind]}</span>
             </label>
-            <Handle type="source" position={Position.Right} id={`${column.name}:right`} isConnectable={!readOnly} aria-label={`${column.label} 오른쪽에서 잇기`} />
+            <Handle type="source" position={Position.Right} id={`${column.name}:right`} isConnectable={!readOnly} aria-label={`Link ${column.label} from the right`} />
           </li>
         ))}
       </ul>
@@ -146,7 +146,7 @@ function JoinEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targ
   const { onChange, readOnly } = useContext(CanvasContext);
   const [path, labelX, labelY] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 8 });
   const isLeft = data!.join.type === "left";
-  const label = isLeft ? `${data!.fromLabel} 모두` : "겹치는 것만";
+  const label = isLeft ? `All ${data!.fromLabel}` : "Matches only";
   const toggle = () => onChange?.((spec) => ({ ...spec, joins: spec.joins.map((join) => (join.id === id ? { ...join, type: isLeft ? "inner" : "left" } : join)) }));
   const remove = () => onChange?.((spec) => ({ ...spec, joins: spec.joins.filter((join) => join.id !== id) }));
   return (
@@ -157,8 +157,8 @@ function JoinEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targ
           style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`, zIndex: 10 }}>
           {readOnly ? <span className="px-2.5 py-1">{label}</span> : (
             <>
-              <button type="button" onClick={toggle} title="눌러서 연결 방식 바꾸기" className="cursor-pointer rounded-l-full py-1 pr-1 pl-2.5 hover:text-accent">{label}</button>
-              <button type="button" onClick={remove} aria-label="연결 끊기" className="cursor-pointer rounded-r-full py-1 pr-2 pl-1 text-muted hover:text-ink">×</button>
+              <button type="button" onClick={toggle} title="Click to change how the tables are joined" className="cursor-pointer rounded-l-full py-1 pr-1 pl-2.5 hover:text-accent">{label}</button>
+              <button type="button" onClick={remove} aria-label="Remove link" className="cursor-pointer rounded-r-full py-1 pr-2 pl-1 text-muted hover:text-ink">×</button>
             </>
           )}
         </div>

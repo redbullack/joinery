@@ -1,18 +1,20 @@
-import type { Metadata } from "next";
+"use client";
+
 import { LibraryView } from "@/components/library-view";
 import { SiteHeader } from "@/components/site-header";
-import { getViewer } from "@/lib/auth";
-import { listMine, listPublic } from "@/lib/saved";
+import type { SavedSummary } from "@/lib/saved";
+import { useJson, useSession } from "@/lib/session";
 
-export const metadata: Metadata = { title: "보관함" };
+const NOTHING = { mine: [] as SavedSummary[], shared: [] as SavedSummary[] };
 
-export default async function LibraryPage() {
-  const viewer = await getViewer();
-  const [mine, shared] = await Promise.all([viewer ? listMine(viewer.id) : [], listPublic(viewer?.id ?? null)]);
+export default function LibraryPage() {
+  const session = useSession();
+  const lists = useJson("/api/queries", NOTHING);
   return (
     <>
-      <SiteHeader viewer={viewer} />
-      <LibraryView signedIn={viewer !== null} mine={mine} shared={shared} />
+      <title>Library · Joinery</title>
+      <SiteHeader viewer={session?.viewer ?? null} />
+      {session && lists && <LibraryView signedIn={session.viewer !== null} {...lists} />}
     </>
   );
 }

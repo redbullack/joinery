@@ -1,29 +1,27 @@
 {
-  // Cloudflare에 올리는 공개 버전의 설정. 배포는 npm run cf:deploy로 한다.
+  // Cloudflare 설정. 배포는 npm run deploy로 한다.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "joinery",
-  "main": "cloudflare/worker.ts",
+  "main": "server/worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
   "assets": { "directory": "out", "not_found_handling": "404-page", "run_worker_first": ["/api/*"] },
-  "alias": {
-    "server-only": "./tests/empty.ts",
-    "@/lib/auth": "./cloudflare/auth.ts",
-    "@/lib/rate-limit": "./cloudflare/rate-limit.ts",
-    "@/lib/saved": "./cloudflare/saved.ts",
-    "@/lib/sources": "./cloudflare/sources.ts"
-  },
-  // database_id는 배포할 때 계정에서 찾아 채운다(cloudflare/deploy.ts).
+  // 아래 두 가지의 id는 배포할 때 계정에서 찾아 채운다(scripts/deploy.ts).
   "d1_databases": [
-    { "binding": "APP_DB", "database_name": "joinery-app", "database_id": "local-app" },
-    { "binding": "SHOP_DB", "database_name": "joinery-shop", "database_id": "local-shop" },
-    { "binding": "SUPPORT_DB", "database_name": "joinery-support", "database_id": "local-support" }
+    { "binding": "SYSTEM_DB", "database_name": "joinery-system", "database_id": "local-system" },
+    { "binding": "SAMPLE_DB", "database_name": "joinery-sample", "database_id": "local-sample" }
+  ],
+  "hyperdrive": [
+    { "binding": "NEON_READER", "id": "local-reader" },
+    { "binding": "NEON_OWNER", "id": "local-owner" }
   ],
   "ratelimits": [
     { "name": "RUN_LIMIT", "namespace_id": "7401", "simple": { "limit": 30, "period": 60 } },
     { "name": "AI_LIMIT", "namespace_id": "7402", "simple": { "limit": 10, "period": 60 } },
     { "name": "SAVE_LIMIT", "namespace_id": "7403", "simple": { "limit": 20, "period": 60 } },
-    { "name": "LOGIN_LIMIT", "namespace_id": "7404", "simple": { "limit": 10, "period": 60 } }
+    { "name": "LOGIN_LIMIT", "namespace_id": "7404", "simple": { "limit": 10, "period": 60 } },
+    { "name": "TRIAL_LIMIT", "namespace_id": "7405", "simple": { "limit": 5, "period": 60 } }
   ],
   "observability": { "enabled": true }
 }

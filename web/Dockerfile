@@ -1,14 +1,9 @@
-FROM node:24-slim AS build
+# PC에서 Cloudflare와 같은 코드를 켠다. 배포에는 쓰지 않는다(npm run deploy).
+FROM node:24
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
 RUN npm run build
-
-FROM node:24-slim
-WORKDIR /app
-ENV NODE_ENV=production HOSTNAME=0.0.0.0
-COPY --from=build /app/.next/standalone .
-COPY --from=build /app/.next/static ./.next/static
-USER node
-CMD ["node", "server.js"]
+ENV HOST=0.0.0.0 PORT=3000 WRANGLER_SEND_METRICS=false
+CMD ["node", "--no-warnings", "scripts/dev.ts", "--built"]

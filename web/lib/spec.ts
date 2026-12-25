@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /** 화면의 노드 구성과 저장 형식이 함께 쓰는 쿼리 정의. SQL 문자열은 저장하지 않고 항상 여기서 만든다. */
 
-export const SOURCE_IDS = ["shop", "support"] as const;
+export const SOURCE_IDS = ["d1", "neon"] as const;
 export type SourceId = (typeof SOURCE_IDS)[number];
 
 const id = z.string().regex(/^[a-z0-9]{1,12}$/);
@@ -56,18 +56,18 @@ export type CatalogColumn = {
 };
 export type CatalogIndex = { name: string; columns: string[] };
 export type CatalogTable = { name: string; label: string; rows: number; columns: CatalogColumn[]; indexes: CatalogIndex[] };
-export type Catalog = { source: SourceId; title: string; engine: "PostgreSQL" | "MySQL" | "SQLite"; tables: CatalogTable[];
+export type Catalog = { source: SourceId; title: string; engine: "PostgreSQL" | "SQLite"; tables: CatalogTable[];
   /** 읽은 행 수에 하루 한도가 있는 DB. 행이 곱절로 불어나는 연결을 막는다. */
   bounded?: boolean;
 };
 
 export const AGGREGATE_LABEL: Record<Aggregate, string> = {
-  count: "개수", count_distinct: "종류 수", sum: "합계", avg: "평균", min: "최솟값", max: "최댓값",
+  count: "Count", count_distinct: "Unique count", sum: "Sum", avg: "Average", min: "Minimum", max: "Maximum",
 };
-export const BUCKET_LABEL: Record<Bucket, string> = { day: "일별", month: "월별", year: "연도별" };
+export const BUCKET_LABEL: Record<Bucket, string> = { day: "Day", month: "Month", year: "Year" };
 export const OPERATOR_LABEL: Record<Operator, string> = {
-  eq: "같음", neq: "같지 않음", gt: "보다 큼", gte: "이상", lt: "보다 작음", lte: "이하",
-  contains: "포함", like: "LIKE", is_null: "비어 있음", not_null: "비어 있지 않음",
+  eq: "equals", neq: "not equal to", gt: "greater than", gte: "at least", lt: "less than", lte: "at most",
+  contains: "contains", like: "LIKE", is_null: "is empty", not_null: "is not empty",
 };
 
 export const isTime = (kind: ColumnKind) => kind === "date" || kind === "datetime";

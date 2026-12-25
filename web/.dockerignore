@@ -1,7 +1,10 @@
 node_modules
 .next
 .env*
+.dev.vars*
+deploy.env
+wrangler.deploy.json
 .wrangler
-.cloudflare
+.generated
 out
-public/sample
+public/sample.sqlite

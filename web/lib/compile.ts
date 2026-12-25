@@ -13,18 +13,17 @@ export type Compiled = { sql: string; values: string[]; output: OutputColumn[]; 
  */
 export function compile(spec: QuerySpec, catalog: Catalog): Compiled {
   const { engine } = catalog;
-  const postgres = engine === "PostgreSQL";
-  const quote = (name: string) => (engine !== "MySQL" ? `"${name.replaceAll('"', '""')}"` : `\`${name.replaceAll("`", "``")}\``);
+  const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
   const find = createFinder(spec, catalog);
   const sqlRef = (ref: ColumnRef) => (find(ref), `${ref.table}.${quote(ref.column)}`);
 
-  if (spec.tables.length === 0) throw new SpecError("테이블을 먼저 추가해 주세요.");
-  if (spec.columns.length === 0) throw new SpecError("테이블에서 보고 싶은 열을 골라 주세요.");
-  for (const [what, ids] of [["테이블", spec.tables], ["열", spec.columns]] as const)
-    if (new Set(ids.map((item) => item.id)).size !== ids.length) throw new SpecError(`${what} 구성이 겹칩니다.`);
+  if (spec.tables.length === 0) throw new SpecError("Add a table first.");
+  if (spec.columns.length === 0) throw new SpecError("Pick the columns you want to see.");
+  for (const [what, ids] of [["tables", spec.tables], ["columns", spec.columns]] as const)
+    if (new Set(ids.map((item) => item.id)).size !== ids.length) throw new SpecError(`Some ${what} share the same ID.`);
 
   const values: string[] = [];
-  const bind = (value: string) => (values.push(value), postgres ? `$${values.length}` : "?");
+  const bind = (value: string) => (values.push(value), engine === "PostgreSQL" ? `$${values.length}` : "?");
 
   const output: OutputColumn[] = [];
   const select: string[] = [];
@@ -51,7 +50,7 @@ export function compile(spec: QuerySpec, catalog: Catalog): Compiled {
   if (groups.length > 0) lines.push(` GROUP BY ${groups.join(", ")}`);
   if (spec.sort) {
     const position = spec.columns.findIndex((column) => column.id === spec.sort!.column);
-    if (position < 0) throw new SpecError("정렬할 열이 보여줄 열에 없습니다.");
+    if (position < 0) throw new SpecError("The sort column is not in the result.");
     lines.push(` ORDER BY c${position + 1} ${spec.sort.direction === "desc" ? "DESC" : "ASC"}`);
   }
   lines.push(` LIMIT ${spec.limit}`);
@@ -63,27 +62,26 @@ function createFinder(spec: QuerySpec, catalog: Catalog) {
   return (ref: ColumnRef): CatalogColumn => {
     const node = spec.tables.find((table) => table.id === ref.table);
     const column = catalog.tables.find((table) => table.name === node?.name)?.columns.find((item) => item.name === ref.column);
-    if (!column) throw new SpecError(`찾을 수 없는 열입니다: ${ref.column}`);
+    if (!column) throw new SpecError(`Unknown column: ${ref.column}`);
     return column;
   };
 }
 
 export const outputLabel = (column: SpecColumn, info: CatalogColumn) =>
-  column.aggregate ? `${info.label} ${AGGREGATE_LABEL[column.aggregate]}`
-    : column.bucket ? `${info.label} ${BUCKET_LABEL[column.bucket]}` : info.label;
+  column.aggregate ? `${AGGREGATE_LABEL[column.aggregate]} of ${info.label}`
+    : column.bucket ? `${info.label} (${BUCKET_LABEL[column.bucket].toLowerCase()})` : info.label;
 
 function columnSql(column: SpecColumn, info: CatalogColumn, ref: string, engine: Catalog["engine"]): string {
   if (column.aggregate) {
-    if (!aggregatesFor(info.kind).includes(column.aggregate)) throw new SpecError(`${info.label}에는 쓸 수 없는 계산입니다.`);
+    if (!aggregatesFor(info.kind).includes(column.aggregate)) throw new SpecError(`${info.label} cannot be summarized that way.`);
     if (column.aggregate === "count_distinct") return `COUNT(DISTINCT ${ref})`;
     if (column.aggregate === "avg") return `ROUND(AVG(${ref}), 2)`;
     return `${column.aggregate.toUpperCase()}(${ref})`;
   }
   if (column.bucket) {
-    if (!isTime(info.kind)) throw new SpecError(`${info.label}은(는) 날짜가 아니라 기간으로 묶을 수 없습니다.`);
+    if (!isTime(info.kind)) throw new SpecError(`${info.label} is not a date, so it cannot be grouped by period.`);
     const format = { day: ["YYYY-MM-DD", "%Y-%m-%d"], month: ["YYYY-MM", "%Y-%m"], year: ["YYYY", "%Y"] }[column.bucket];
-    if (engine === "PostgreSQL") return `TO_CHAR(${ref}, '${format[0]}')`;
-    return engine === "MySQL" ? `DATE_FORMAT(${ref}, '${format[1]}')` : `STRFTIME('${format[1]}', ${ref})`;
+    return engine === "PostgreSQL" ? `TO_CHAR(${ref}, '${format[0]}')` : `STRFTIME('${format[1]}', ${ref})`;
   }
   return ref;
 }
@@ -92,7 +90,7 @@ function columnSql(column: SpecColumn, info: CatalogColumn, ref: string, engine:
 function fromSql(spec: QuerySpec, catalog: Catalog, quote: (name: string) => string, sqlRef: (ref: ColumnRef) => string) {
   const nameOf = (tableId: string) => {
     const name = spec.tables.find((table) => table.id === tableId)!.name;
-    if (!catalog.tables.some((table) => table.name === name)) throw new SpecError(`찾을 수 없는 테이블입니다: ${name}`);
+    if (!catalog.tables.some((table) => table.name === name)) throw new SpecError(`Unknown table: ${name}`);
     return quote(name);
   };
   const [first, ...rest] = spec.tables.map((table) => table.id);
@@ -101,7 +99,7 @@ function fromSql(spec: QuerySpec, catalog: Catalog, quote: (name: string) => str
   const lines = [`  FROM ${nameOf(first)} AS ${first}`];
 
   for (const join of spec.joins)
-    if (join.from.table === join.to.table) throw new SpecError("같은 노드끼리는 연결할 수 없습니다.");
+    if (join.from.table === join.to.table) throw new SpecError("A node cannot be linked to itself.");
 
   while (waiting.size > 0) {
     const next = [...waiting].find((table) => spec.joins.some((join) => links(join, table, joined)));
@@ -110,7 +108,7 @@ function fromSql(spec: QuerySpec, catalog: Catalog, quote: (name: string) => str
         const name = spec.tables.find((table) => table.id === tableId)!.name;
         return catalog.tables.find((table) => table.name === name)?.label ?? name;
       });
-      throw new SpecError(`연결되지 않은 테이블이 있습니다: ${labels.join(", ")}. 열과 열을 선으로 이어 주세요.`);
+      throw new SpecError(`Not linked yet: ${labels.join(", ")}. Draw a line between two columns.`);
     }
     const joins = spec.joins.filter((join) => links(join, next, joined));
     // "left"는 화면에서 선이 시작된 쪽을 모두 남긴다는 뜻이다. 새로 붙는 쪽이 시작점이면 RIGHT JOIN이 된다.
@@ -128,19 +126,19 @@ const links = (join: SpecJoin, table: string, joined: Set<string>) =>
 
 function filterSql(filter: SpecFilter, info: CatalogColumn, ref: string, bind: (value: string) => string, engine: Catalog["engine"]) {
   const { op } = filter;
-  const escape = engine === "SQLite" ? " ESCAPE '\\'" : ""; // 나머지 둘은 \가 기본값이다.
-  if (!operatorsFor(info.kind).includes(op)) throw new SpecError(`${info.label}에는 쓸 수 없는 조건입니다.`);
+  const escape = engine === "SQLite" ? " ESCAPE '\\'" : ""; // PostgreSQL은 \가 기본값이다.
+  if (!operatorsFor(info.kind).includes(op)) throw new SpecError(`${info.label} does not support that condition.`);
   if (op === "is_null") return `${ref} IS NULL`;
   if (op === "not_null") return `${ref} IS NOT NULL`;
 
   const value = filter.value.trim();
-  if (value === "") throw new SpecError(`${info.label} 조건의 값을 입력해 주세요.`);
-  if (info.kind === "number" && !/^-?\d{1,15}(\.\d{1,6})?$/.test(value)) throw new SpecError(`${info.label} 조건에는 숫자를 입력해 주세요.`);
+  if (value === "") throw new SpecError(`Enter a value for the ${info.label} filter.`);
+  if (info.kind === "number" && !/^-?\d{1,15}(\.\d{1,6})?$/.test(value)) throw new SpecError(`The ${info.label} filter needs a number.`);
   if (isTime(info.kind)) return dateFilterSql(op, info, ref, value, bind);
 
   // 값에 %와 _를 직접 쓴다. 앞뒤 공백도 패턴이므로 다듬지 않는다.
   if (op === "like") {
-    if (/(^|[^\\])(\\\\)*\\$/.test(filter.value)) throw new SpecError(`${info.label} 조건의 LIKE 값은 \\ 하나로 끝날 수 없습니다.`);
+    if (/(^|[^\\])(\\\\)*\\$/.test(filter.value)) throw new SpecError(`The LIKE pattern for ${info.label} cannot end with a single \\.`);
     return `${ref} LIKE ${bind(filter.value)}${escape}`;
   }
   if (op === "contains") {
@@ -154,7 +152,7 @@ function filterSql(filter: SpecFilter, info: CatalogColumn, ref: string, bind: (
 function dateFilterSql(op: SpecFilter["op"], info: CatalogColumn, ref: string, value: string, bind: (value: string) => string) {
   const date = new Date(`${value}T00:00:00Z`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(date.getTime()) || !date.toISOString().startsWith(value))
-    throw new SpecError(`${info.label} 조건은 2026-01-31처럼 입력해 주세요.`);
+    throw new SpecError(`Enter the ${info.label} filter like 2026-01-31.`);
   date.setUTCDate(date.getUTCDate() + 1);
   const nextDay = date.toISOString().slice(0, 10);
   switch (op) {
@@ -181,7 +179,7 @@ function refuseGrowingJoins(spec: QuerySpec, find: (ref: ColumnRef) => CatalogCo
     return seen.size === spec.tables.length;
   };
   if (!spec.tables.some((table) => reachesAll(table.id)))
-    throw new SpecError("이 연결은 행이 곱으로 늘어나 공개 버전에서는 실행하지 않습니다. 번호 열끼리 이어 주세요.");
+    throw new SpecError("This link would multiply rows and use up the free D1 quota. Link ID columns instead.");
 }
 
 /**
@@ -208,8 +206,8 @@ function fanOutWarnings(spec: QuerySpec, find: (ref: ColumnRef) => CatalogColumn
     .filter((column) => (column.aggregate === "sum" || column.aggregate === "avg" || column.aggregate === "count") && repeats(column.table))
     .map((column) => {
       const { label } = find(column);
-      const advice = column.aggregate === "count" ? " 개수가 궁금하다면 번호 열의 '종류 수'를 쓰세요." : "";
-      return `${label} ${AGGREGATE_LABEL[column.aggregate!]}: 연결된 테이블에 행이 여러 개라 같은 값이 여러 번 계산될 수 있습니다.${advice}`;
+      const advice = column.aggregate === "count" ? " To count items, use “Unique count” on the ID column." : "";
+      return `${AGGREGATE_LABEL[column.aggregate!]} of ${label}: a linked table has several rows per item, so the same value may be counted more than once.${advice}`;
     });
 }
 

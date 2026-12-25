@@ -7,46 +7,36 @@ services:
       POSTGRES_DB: joinery
     ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]
     volumes:
-      - ./db/postgres:/docker-entrypoint-initdb.d:ro
-      - postgres-data:/var/lib/postgresql
+      - neon-data:/var/lib/postgresql
     healthcheck:
-      # 초기화 중에는 TCP 접속을 받지 않으므로, 통과하면 예제 데이터까지 들어간 것이다.
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "joinery"]
       interval: 3s
       retries: 40
 
-  mysql:
-    image: mysql:8.4
-    environment:
-      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
-      MYSQL_DATABASE: support
-    ports: ["127.0.0.1:${MYSQL_PORT:-3306}:3306"]
-    volumes:
-      - ./db/mysql:/docker-entrypoint-initdb.d:ro
-      - mysql-data:/var/lib/mysql
-    healthcheck:
-      test: ["CMD-SHELL", "mysql -h 127.0.0.1 -u support_reader -p$$MYSQL_ROOT_PASSWORD support -e 'SELECT 1'"]
-      interval: 3s
-      retries: 60
-
   web:
     build: ./web
+    init: true
     environment:
-      APP_DB_URL: postgres://joinery:${DB_PASSWORD}@postgres:5432/joinery
-      SHOP_READER_URL: postgres://shop_reader:${DB_PASSWORD}@postgres:5432/shop
-      SHOP_OWNER_URL: postgres://shop_owner:${DB_PASSWORD}@postgres:5432/shop
-      SUPPORT_READER_URL: mysql://support_reader:${DB_PASSWORD}@mysql:3306/support
+      DATABASE_URL: postgres://joinery:${DB_PASSWORD}@postgres:5432/joinery
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?.env 파일에 BETTER_AUTH_SECRET을 넣어 주세요}
-      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:${WEB_PORT:-3000}}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
       AI_BASE_URL: ${AI_BASE_URL:-}
       AI_API_KEY: ${AI_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-}
     extra_hosts: ["host.docker.internal:host-gateway"] # Linux에서도 내 PC의 Ollama에 닿게 한다
-    ports: ["${WEB_PORT:-3000}:3000"]
+    ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
+    volumes:
+      - d1-data:/app/.wrangler
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/session').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 3s
+      retries: 60
     depends_on:
       postgres: { condition: service_healthy }
-      mysql: { condition: service_healthy }
 
 volumes:
-  postgres-data:
-  mysql-data:
+  neon-data:
+  d1-data:

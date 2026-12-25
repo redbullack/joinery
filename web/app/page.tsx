@@ -1,26 +1,29 @@
-import type { Metadata } from "next";
+"use client";
+
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { Editor } from "@/components/editor";
 import { SiteHeader } from "@/components/site-header";
-import { isAiReady } from "@/lib/ai";
-import { getViewer } from "@/lib/auth";
 import { exampleSpec } from "@/lib/example";
-import { getSaved } from "@/lib/saved";
-import { getCatalogs } from "@/lib/sources";
+import type { SavedQuery } from "@/lib/saved";
+import { useJson, useSession } from "@/lib/session";
 
-export const metadata: Metadata = { title: "쿼리 만들기" };
+/** 편집 화면. from이 있으면 저장한 쿼리를 이어서 편집한다. */
+export default function EditorPage() {
+  return <Suspense fallback={<SiteHeader viewer={null} />}><LoadedEditor /></Suspense>;
+}
 
-type Props = { searchParams: Promise<{ from?: string | string[] }> };
-
-/** from이 있으면 저장한 쿼리를 이어서 편집한다. 남의 쿼리라면 사본으로 시작한다. */
-export default async function EditorPage({ searchParams }: Props) {
-  const [{ from }, viewer, catalogs] = await Promise.all([searchParams, getViewer(), getCatalogs()]);
-  const saved = typeof from === "string" ? await getSaved(from, viewer?.id ?? null) : null;
-
+function LoadedEditor() {
+  const from = useSearchParams().get("from");
+  const session = useSession();
+  const saved = useJson<SavedQuery | null>(from && `/api/queries/${encodeURIComponent(from)}`, null);
   return (
     <>
-      <SiteHeader viewer={viewer} />
-      <Editor key={saved?.id ?? "new"} catalogs={catalogs} initialSpec={saved?.spec ?? exampleSpec(catalogs[0])} signedIn={viewer !== null} aiReady={isAiReady()}
-        existing={saved?.mine ? { id: saved.id, title: saved.title, visibility: saved.visibility } : null} />
+      <SiteHeader viewer={session?.viewer ?? null} />
+      {session && saved !== undefined && (
+        <Editor key={saved?.id ?? "new"} initialSpec={saved?.spec ?? exampleSpec()} turnstileKey={session.turnstileKey}
+          signedIn={session.viewer !== null} aiReady={session.aiReady} existing={saved?.mine ? { id: saved.id, title: saved.title, visibility: saved.visibility } : null} />
+      )}
     </>
   );
 }

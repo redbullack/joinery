@@ -33,7 +33,7 @@ export function assemble(draft: Draft, catalog: Catalog): QuerySpec {
 
   for (const name of [...draft.columns, ...draft.filters].map((item) => item.table)) {
     if (names.includes(name)) continue;
-    if (!catalog.tables.some((table) => table.name === name)) throw new SpecError(`${name} 테이블이 없습니다.`);
+    if (!catalog.tables.some((table) => table.name === name)) throw new SpecError(`There is no table named ${name}.`);
     if (names.length === 0) { names.push(name); continue; }
     for (const step of findPath(names, name, catalog)) {
       names.push(step.added);
@@ -77,111 +77,148 @@ function findPath(placed: string[], target: string, catalog: Catalog): (Edge & {
       queue.push({ table: added, path: [...path, { ...edge, added }] });
     }
   }
-  throw new SpecError(`${target} 테이블을 연결할 방법을 찾지 못했습니다.`);
+  throw new SpecError(`There is no way to link ${target} to the other tables.`);
 }
 
 // 규칙 기반 해석 ------------------------------------------------------------
 
-type Found = { catalog: Catalog; table: CatalogTable; column: CatalogColumn };
-
-const SYNONYMS: [RegExp, string][] = [
-  [/매출|판매액|판매 금액/g, "금액"],
-  [/카테고리|상품군/g, "분류"],
-  [/채널/g, "주문 경로"],
-  [/처리시간/g, "처리 시간"],
-  [/제품/g, "상품"],
-  [/매달|달마다|월 단위/g, "월별"],
-  [/매일|날마다/g, "일별"],
-  [/매년|해마다|년도별|연별/g, "연도별"],
+/** 한국어로 적어도 같은 규칙을 쓰도록 먼저 영어 표현으로 바꾼다. 긴 말이 앞에 있어야 한다. */
+const KOREAN: [string, string][] = [
+  ["배송팀", "Delivery team"], ["결제팀", "Payment team"], ["상품팀", "Product team"],
+  ["상품 분류|상품군|카테고리|분류", "category"], ["주문 상품", "order item"], ["주문 경로|채널", "channel"], ["주문 상태|상태", "status"],
+  ["문의 유형|유형", "topic"], ["답변 글자 ?수|답변 길이", "reply length"], ["처리 ?시간", "handling time"],
+  ["매출|판매액|판매 금액|금액", "sales"], ["수량|판매량", "quantity"], ["가격", "price"], ["만족도", "satisfaction"],
+  ["배송 완료", "Delivered"], ["준비 중", "Preparing"], ["취소", "Cancelled"], ["반품", "Returned"],
+  ["모바일", "Mobile"], ["웹", "Web"], ["전화", "Phone"],
+  ["서울", "Seoul"], ["경기", "Gyeonggi"], ["부산", "Busan"], ["대구", "Daegu"], ["충남", "Chungnam"], ["광주", "Gwangju"],
+  ["문구", "Stationery"], ["생활가전", "Home appliances"], ["운동용품", "Sports"], ["식품", "Food"], ["의류", "Clothing"], ["도서", "Books"], ["반려동물", "Pets"], ["주방용품", "Kitchenware"],
+  ["주문", "order"], ["고객", "customer"], ["상품|제품", "product"], ["지역", "region"], ["상담원", "agent"], ["팀", "team"], ["중요도", "priority"], ["문의", "ticket"], ["답변", "reply"],
+  ["배송", "Delivery"], ["결제", "Payment"], ["교환", "Exchange"], ["계정", "Account"], ["긴급", "Urgent"], ["높음", "High"], ["보통", "Normal"], ["낮음", "Low"],
 ];
 
-/**
- * AI 없이 문장을 해석한다. "월별 매출", "분류별 주문 수 상위 5개"처럼
- * 'OO별'과 계산할 값이 드러난 문장만 다룬다. 이해하지 못하면 null을 돌려준다.
- */
-export function draftByRules(message: string, catalogs: Catalog[], preferred: string): { draft: Draft; catalog: Catalog } | null {
-  const text = SYNONYMS.reduce((value, [pattern, word]) => value.replace(pattern, word), message.replace(/\s+/g, " ").trim());
-  const ordered = [...catalogs].sort((a, b) => Number(b.source === preferred) - Number(a.source === preferred));
-  const attempts = ordered.map((catalog) => interpret(text, catalog)).filter((item) => item !== null);
-  return attempts.sort((a, b) => b.score - a.score)[0] ?? null; // 점수가 같으면 지금 쓰는 DB가 앞선다.
+function fromKorean(message: string) {
+  if (!/[가-힣]/.test(message)) return message;
+  let text = message
+    .replace(/(20\d{2})년 ?(\d{1,2})월/g, (_, year, month) => ` ${year}-${month.padStart(2, "0")} `).replace(/(20\d{2})년/g, " $1 ")
+    .replace(/하위 ?(\d+) ?(?:개|명|건|위)?/g, " bottom $1 ").replace(/(?:상위 ?)?(\d+) ?(?:개|명|건|위)|상위 ?(\d+)/g, (_, a, b) => ` top ${a ?? b} `)
+    .replace(/월별|매달|달마다|월 단위/g, " monthly ").replace(/일별|매일|날마다/g, " daily ").replace(/연도별|년도별|연별|매년|해마다/g, " yearly ");
+  for (const [word, english] of KOREAN)
+    text = text.replace(new RegExp(`(?:${word})별`, "g"), ` by ${english} `).replace(new RegExp(`(?:${word}) ?(?:수(?!량)|건수|개수)`, "g"), ` number of ${english} `);
+  for (const [word, english] of KOREAN) text = text.replace(new RegExp(word, "g"), ` ${english} `);
+  return text.replace(/평균/g, " average ").replace(/많은|높은|순위|상위/g, " highest ").replace(/적은|낮은|하위/g, " lowest ").replace(/[가-힣]+/g, " ");
 }
 
-function interpret(text: string, catalog: Catalog): { draft: Draft; catalog: Catalog; score: number } | null {
-  const all: Found[] = catalog.tables.flatMap((table) => table.columns.map((column) => ({ catalog, table, column })));
+const SYNONYMS: [RegExp, string][] = [
+  [/\b(sales|revenue)\b/g, "amount"], [/\b(ratings?|scores?|csat)\b/g, "satisfaction"], [/\b(resolution|response) time\b/g, "handling time"],
+  [/\b(by|per|each|every) month\b/g, "monthly"], [/\b(by|per|each|every) day\b/g, "daily"], [/\b(by|per|each|every) year\b|\bannual(ly)?\b/g, "yearly"],
+  [/\border lines?\b/g, "order items"], [/\bcanceled\b/g, "cancelled"],
+];
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** 단수와 복수를 함께 찾는 정규식 조각. "category"는 categories도, "status"는 statuses도 맞는다. */
+const plural = (word: string) => (word.endsWith("y") ? `${word.slice(0, -1)}(?:y|ies)` : `${word}(?:s|es)?`);
+const singular = (label: string) => label.toLowerCase().replace(/ies$/, "y").replace(/s$/, "");
+const has = (text: string, pattern: string) => new RegExp(`\\b(?:${pattern})\\b`).test(text);
+
+/**
+ * AI 없이 문장을 해석한다. "monthly sales", "top 5 regions by number of orders"처럼
+ * 기준과 계산할 값이 드러난 문장만 다룬다. 이해하지 못하면 null을 돌려준다.
+ */
+export function draftByRules(message: string, catalog: Catalog): Draft | null {
+  const lower = fromKorean(message).toLowerCase().replace(/\s+/g, " ").trim();
+  const text = SYNONYMS.reduce((value, [pattern, word]) => value.replace(pattern, word), lower);
+  const found = linkedGroups(catalog).map((tables) => interpret(text, tables, catalog)).filter((item) => item !== null);
+  return found.sort((a, b) => b.score - a.score)[0]?.draft ?? null;
+}
+
+/** 외래 키로 이어진 테이블끼리 묶는다. 서로 떨어진 묶음은 한 쿼리에 함께 쓸 수 없다. */
+function linkedGroups(catalog: Catalog): CatalogTable[][] {
+  const groups: Set<string>[] = [];
+  for (const { name } of catalog.tables) {
+    if (groups.some((group) => group.has(name))) continue;
+    const group = new Set([name]);
+    for (const table of group)
+      for (const { from, to } of foreignEdges(catalog)) {
+        if (from.table === table) group.add(to.table);
+        if (to.table === table) group.add(from.table);
+      }
+    groups.push(group);
+  }
+  return groups.map((group) => catalog.tables.filter((table) => group.has(table.name)));
+}
+
+function interpret(text: string, tables: CatalogTable[], catalog: Catalog): { draft: Draft; score: number } | null {
+  const all: { table: CatalogTable; column: CatalogColumn }[] = tables.flatMap((table) => table.columns.map((column) => ({ table, column })));
   const columns: Draft["columns"] = [];
   const filters: Draft["filters"] = [];
-  let score = 0;
 
-  // 1) 기준: "지역별", "상담원별"
-  for (const [, word] of text.matchAll(/([가-힣]+(?: [가-힣]+)?)별/g)) {
-    if (/(^| )(월|일|연도)$/.test(word)) continue;
-    const found = [word, word.split(" ").at(-1)!].map((name) => findDimension(name, all)).find(Boolean);
-    if (!found) continue;
-    columns.push({ table: found.table.name, column: found.column.name });
-    score += 2;
-  }
+  // 1) 기준: "by region and channel", "top 5 customers", "which team"
+  const listed = [...text.matchAll(/\b(?:by|per|each|every|top \d+|bottom \d+|which|what|highest|lowest|best|worst) ([a-z ,&]+)/g)].flatMap(([, list]) => list.split(/,|&|\band\b|\b(?:by|per|each)\b/));
+  for (const part of listed)
+    for (const { table, column } of all)
+      if (column.kind === "text" && new RegExp(`^ ?(?:the )?${plural(column.label.toLowerCase())}\\b`).test(part) && !columns.some((item) => item.table === table.name && item.column === column.name))
+        columns.push({ table: table.name, column: column.name });
 
-  // 2) 값: "금액 합계", "평균 만족도", "주문 수"
-  const average = /평균/.test(text);
+  // 2) 값: "amount", "average satisfaction", "number of orders"
+  const average = has(text, "average|avg|mean");
   for (const { table, column } of all) {
     if (column.kind !== "number" || column.unique || column.references) continue;
-    const label = column.label.replace(/\(.*\)/, "");
-    if (!text.includes(label)) continue;
-    const isRate = /만족도|시간|가격/.test(label); // 더하면 뜻이 없는 값은 평균으로 본다.
-    columns.push({ table: table.name, column: column.name, aggregate: average || isRate ? "avg" : "sum" });
-    score += 2;
+    const label = column.label.toLowerCase().replace(/ \(.*\)/, "");
+    const isRate = /satisfaction|time|price|length/.test(label); // 더하면 뜻이 없는 값은 평균으로 본다.
+    if (has(text, plural(label))) columns.push({ table: table.name, column: column.name, aggregate: average || isRate ? "avg" : "sum" });
   }
-  const counted = [...catalog.tables].sort((a, b) => b.label.length - a.label.length)
-    .find((table) => new RegExp(`${table.label} ?(수(?!량)|건수|개수|몇)`).test(text));
+  const byLength = [...tables].sort((a, b) => b.label.length - a.label.length);
+  const noun = (table: CatalogTable) => plural(singular(table.label));
+  const counted = byLength.find((table) => has(text, `(?:number of|count of|how many) (?:the )?${noun(table)}|${noun(table)} counts?`))
+    // "orders by region"처럼 셀 것만 말한 경우. 기준으로 쓴 테이블은 뺀다.
+    ?? (columns.some((column) => column.aggregate) ? undefined : byLength.find((table) => has(text, noun(table)) && !columns.some((column) => column.table === table.name && column.column === "name")));
   const key = counted?.columns.find((column) => column.unique);
-  if (counted && key) {
-    columns.push({ table: counted.name, column: key.name, aggregate: "count_distinct" });
-    score += 2;
-  }
-  const measures = columns.filter((column) => column.aggregate);
-  if (measures.length === 0) return null;
+  if (counted && key) columns.push({ table: counted.name, column: key.name, aggregate: "count_distinct" });
+  const measure = columns.find((column) => column.aggregate);
+  if (!measure) return null;
+  let score = columns.length * 2;
 
   // 3) 기간: 값이 있는 테이블에서 가까운 날짜 열을 쓴다.
-  const time = findTimeColumn(measures[0].table, catalog);
-  const bucket = /월별/.test(text) ? "month" : /일별/.test(text) ? "day" : /연도별/.test(text) ? "year" : null;
+  const time = findTimeColumn(measure.table, catalog);
+  const bucket = has(text, "monthly") ? "month" : has(text, "daily") ? "day" : has(text, "yearly") ? "year" : null;
   if (time && bucket) {
-    columns.unshift({ table: time.table, column: time.column, bucket });
+    columns.unshift({ ...time, bucket });
     score += 1;
   }
-  const period = text.match(/(20\d{2})년(?: ?(\d{1,2})월)?/);
-  if (time && period) {
-    const [year, month] = [Number(period[1]), period[2] ? Number(period[2]) : null];
-    if (month === null || (month >= 1 && month <= 12)) {
-      const last = new Date(Date.UTC(year, month ?? 12, 0)).toISOString().slice(0, 10);
-      filters.push({ ...time, op: "gte", value: `${year}-${String(month ?? 1).padStart(2, "0")}-01` }, { ...time, op: "lte", value: last });
-    }
-  }
+  const period = findPeriod(text);
+  if (time && period) filters.push({ ...time, op: "gte", value: period.from }, { ...time, op: "lte", value: period.to });
 
-  // 4) 조건: 값 목록에 있는 말이 그대로 나오면 그 값만 고른다. 예: "서울", "취소"
-  for (const { table, column } of all) {
-    const value = [...(column.values ?? [])].sort((a, b) => b.length - a.length).find((item) => item.length >= 2 && new RegExp(`(^|[ ,])${item}($|[ ,의만]|인 )`).test(text));
-    if (!value) continue;
-    filters.push({ table: table.name, column: column.name, op: "eq", value });
+  // 4) 조건: 값 목록에 있는 말이 그대로 나오면 그 값만 고른다. 긴 값부터 찾고, 찾은 말은 다시 쓰지 않는다.
+  let rest = text;
+  const values = all.flatMap(({ table, column }) => (column.values ?? []).map((value) => ({ table: table.name, column: column.name, value })));
+  for (const { table, column, value } of values.sort((a, b) => b.value.length - a.value.length)) {
+    const pattern = new RegExp(`(?<!\\b(?:by|per|each) )\\b${value.toLowerCase()}\\b`);
+    if (!pattern.test(rest) || filters.some((filter) => filter.table === table && filter.column === column)) continue;
+    rest = rest.replace(pattern, " ");
+    filters.push({ table, column, op: "eq", value });
     score += 1;
   }
 
-  const top = text.match(/상위 ?(\d+)|(\d+) ?(?:개|명|건)/);
-  const ranked = top !== null || /많은|높은|순위/.test(text);
-  const ascending = /적은|낮은|하위/.test(text);
+  const top = text.match(/\b(?:top|bottom|first) (\d+)\b/);
+  const ascending = has(text, "bottom|least|lowest|fewest|smallest|worst");
+  const ranked = ascending || top !== null || has(text, "top|most|highest|largest|biggest|best|busiest|ranking");
   return {
-    catalog, score,
+    score,
     draft: {
       columns, filters,
-      sort: ranked || ascending ? { index: columns.findIndex((column) => column.aggregate), direction: ascending ? "asc" : "desc" } : bucket ? { index: 0, direction: "asc" } : null,
-      limit: top ? Math.min(Math.max(Number(top[1] ?? top[2]), 1), MAX_ROWS) : null,
+      sort: ranked ? { index: columns.findIndex((column) => column.aggregate), direction: ascending ? "asc" : "desc" } : bucket ? { index: 0, direction: "asc" } : null,
+      limit: top ? Math.min(Math.max(Number(top[1]), 1), MAX_ROWS) : null,
     },
   };
 }
 
-function findDimension(word: string, all: Found[]) {
-  const text = all.filter(({ column }) => column.kind === "text");
-  return text.find(({ column }) => column.label === word) ?? text.find(({ column }) => column.label === `${word} 이름`)
-    ?? text.find(({ column }) => column.label.endsWith(` ${word}`));
+/** "2026", "2026-02", "February 2026" */
+function findPeriod(text: string): { from: string; to: string } | null {
+  const named = text.match(new RegExp(`\\b(${MONTHS.join("|")})[a-z]* (20\\d{2})\\b`));
+  const [, year, digits] = named ? [null, named[2], String(MONTHS.indexOf(named[1]) + 1)] : text.match(/\b(20\d{2})(?:-(\d{1,2}))?\b/) ?? [];
+  const month = digits ? Number(digits) : null;
+  if (!year || (month !== null && (month < 1 || month > 12))) return null;
+  return { from: `${year}-${String(month ?? 1).padStart(2, "0")}-01`, to: new Date(Date.UTC(Number(year), month ?? 12, 0)).toISOString().slice(0, 10) };
 }
 
 function findTimeColumn(from: string, catalog: Catalog) {

@@ -28,7 +28,7 @@ describe("차트 축", () => {
   });
 
   it("같은 자리에 겹친 행을 고른 방법으로 합친다", () => {
-    const rows = [["2026-02", "서울", 10], ["2026-01", "서울", 30], ["2026-01", "부산", 50]];
+    const rows = [["2026-02", "Seoul", 10], ["2026-01", "Seoul", 30], ["2026-01", "Busan", 50]];
     const data = (settings: object) => chartData(rows, resolveAxes([month, region, amount], settings)!);
     expect(data({})).toMatchObject({ keys: ["2026-01", "2026-02"], merged: false, totalSeries: 2 });
     expect(data({ color: "none" })).toMatchObject({ merged: true, series: [{ points: new Map([["2026-02", 10], ["2026-01", 80]]) }] });
