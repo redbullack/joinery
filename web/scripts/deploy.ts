@@ -17,7 +17,7 @@ console.log("\n[1/4] D1을 확인합니다");
 const databases = () => readJson<{ name: string; uuid: string }[]>(["d1", "list", "--json"], "Cloudflare 계정을 읽지 못했습니다. npx wrangler login을 먼저 실행해 주세요.");
 let found = databases();
 for (const { database_name: name } of config.d1_databases)
-  if (!found.some((item) => item.name === name)) show(["d1", "create", name], `${name}을(를) 만들지 못했습니다.`);
+  if (!found.some((item) => item.name === name)) show(["d1", "create", name, "--no-update-config"], `${name}을(를) 만들지 못했습니다.`);
 found = databases();
 for (const database of config.d1_databases)
   database.database_id = found.find((item) => item.name === database.database_name)?.uuid ?? stop(`${database.database_name}을(를) 찾지 못했습니다.`);
@@ -38,7 +38,7 @@ else {
   for (const [binding, url] of [["NEON_READER", accounts.reader], ["NEON_OWNER", accounts.owner]] as const) {
     // 비밀번호가 새로 정해졌으므로, 하나만 남아 있던 연결도 새 주소로 바꾼다.
     const id = ids[binding];
-    read(["hyperdrive", ...(id ? ["update", id] : ["create", HYPERDRIVES[binding]]), "--connection-string", url, "--caching-disabled"], "Hyperdrive를 만들지 못했습니다.");
+    read(["hyperdrive", ...(id ? ["update", id] : ["create", HYPERDRIVES[binding], "--no-update-config"]), "--connection-string", url, "--caching-disabled"], "Hyperdrive를 만들지 못했습니다.");
   }
   ids = connections();
 }
