@@ -82,7 +82,7 @@ cp .env.example .env   # DB_PASSWORD와 BETTER_AUTH_SECRET을 채웁니다
 docker compose up -d --build --wait
 ```
 
-<http://localhost:3000>에서 엽니다. 처음에는 예제 데이터를 만드느라 조금 걸립니다.
+<http://localhost:3000>에서 엽니다. 처음에는 예제 데이터를 만드느라 조금 걸립니다. 포트가 겹치면 `.env`의 `WEB_PORT`, `POSTGRES_PORT`, `MYSQL_PORT`를 바꿉니다.
 
 테스트는 `web` 폴더에서 `npm ci && npm test`, 실행 중인 앱의 전체 흐름은 `node .github/smoke.mjs`로 확인합니다.
 

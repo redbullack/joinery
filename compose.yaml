@@ -5,7 +5,7 @@ services:
       POSTGRES_USER: joinery
       POSTGRES_PASSWORD: ${DB_PASSWORD:?.env 파일에 DB_PASSWORD를 넣어 주세요}
       POSTGRES_DB: joinery
-    ports: ["127.0.0.1:5432:5432"]
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]
     volumes:
       - ./db/postgres:/docker-entrypoint-initdb.d:ro
       - postgres-data:/var/lib/postgresql
@@ -20,7 +20,7 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
       MYSQL_DATABASE: support
-    ports: ["127.0.0.1:3306:3306"]
+    ports: ["127.0.0.1:${MYSQL_PORT:-3306}:3306"]
     volumes:
       - ./db/mysql:/docker-entrypoint-initdb.d:ro
       - mysql-data:/var/lib/mysql
@@ -37,12 +37,12 @@ services:
       SHOP_OWNER_URL: postgres://shop_owner:${DB_PASSWORD}@postgres:5432/shop
       SUPPORT_READER_URL: mysql://support_reader:${DB_PASSWORD}@mysql:3306/support
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?.env 파일에 BETTER_AUTH_SECRET을 넣어 주세요}
-      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:${WEB_PORT:-3000}}
       AI_BASE_URL: ${AI_BASE_URL:-}
       AI_API_KEY: ${AI_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-}
     extra_hosts: ["host.docker.internal:host-gateway"] # Linux에서도 내 PC의 Ollama에 닿게 한다
-    ports: ["3000:3000"]
+    ports: ["${WEB_PORT:-3000}:3000"]
     depends_on:
       postgres: { condition: service_healthy }
       mysql: { condition: service_healthy }
