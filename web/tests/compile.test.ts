@@ -26,6 +26,12 @@ describe("SQL 만들기", () => {
     expect(() => like(" ")).toThrow(SpecError);
   });
 
+  it("숫자와 날짜의 LIKE는 글자로 바꿔 비교한다", () => {
+    const like = (column: string, value: string) => compile(spec({ tables: [orders], columns: [status], filters: [{ id: "f1", table: "t1", column, op: "like", value }] }), postgres);
+    expect(like("ordered_at", "2026-02%")).toMatchObject({ values: ["2026-02%"], sql: expect.stringContaining('CAST(t1."ordered_at" AS TEXT) LIKE $1') });
+    expect(like("id", "10%").sql).toContain('CAST(t1."id" AS TEXT) LIKE $1');
+  });
+
   it("입력한 값은 SQL에 넣지 않고 따로 넘긴다", () => {
     const { sql, values } = compile(spec({ tables: [orders], columns: [status], filters: [{ ...status, op: "eq", value: "'; DROP TABLE orders; --" }] }), postgres);
     expect(sql).not.toContain("DROP");

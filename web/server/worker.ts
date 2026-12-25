@@ -2,11 +2,13 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { compile, SpecError } from "@/lib/compile";
 import { assemble, draftByRules } from "@/lib/draft";
+import type { Plan } from "@/lib/plan";
 import { CATALOGS } from "@/lib/sample";
 import { querySpecSchema, type QuerySpec } from "@/lib/spec";
 import type { Session } from "@/lib/session";
+import { analyze, resolveIndexes } from "@/lib/trials";
 import { VISIBILITIES } from "@/lib/visibility";
-import { advise } from "./advisor";
+import { decide, trialResults } from "./advisor";
 import { AiError, isAiReady } from "./ai";
 import { availableProviders, deleteAccount, getViewer, handleAuth } from "./auth";
 import { draftByAi } from "./draft-ai";
@@ -14,7 +16,7 @@ import { describeError, handle, readBody } from "./http";
 import { HttpError } from "./http-error";
 import { postgresAnalyzer } from "./postgres";
 import { limit } from "./rate-limit";
-import { runSpec } from "./run";
+import { explainD1, runSpec } from "./run";
 import { createSaved, deleteSaved, getSaved, listMine, listPublic, updateSaved } from "./saved";
 import { requireHuman } from "./turnstile";
 import { addUsage, checkUsage } from "./usage";
@@ -36,11 +38,7 @@ async function requireViewer(request: Request) {
   return viewer;
 }
 
-/** 실행계획과 인덱스 시험은 PostgreSQL만 서버에서 한다. SQLite는 브라우저의 사본에서 한다(lib/sandbox.ts). */
-function postgresQuery(spec: QuerySpec) {
-  if (spec.source !== "neon") throw new HttpError(400, "SQLite is analyzed in the browser.");
-  return { spec, catalog: CATALOGS.neon, compiled: compile(spec, CATALOGS.neon) };
-}
+const prepare = (spec: QuerySpec) => ({ spec, catalog: CATALOGS[spec.source], compiled: compile(spec, CATALOGS[spec.source]) });
 
 const session: Handler = async (request) => Response.json({
   viewer: await getViewer(request), aiReady: isAiReady(), providers: availableProviders(), turnstileKey: env.TURNSTILE_SITE_KEY ?? null,
@@ -58,7 +56,11 @@ const run: Handler = async (request) => {
 
 const plan: Handler = async (request) => {
   await limitViewer(request, "run");
-  const { compiled } = postgresQuery((await readBody(request, specBody)).spec);
+  const { spec, compiled } = prepare((await readBody(request, specBody)).spec);
+  if (spec.source === "d1") {
+    const [found, { ms, rowsRead }] = await Promise.all([explainD1(spec), runSpec(spec)]); // 시간과 읽은 행 수는 D1이 이 쿼리를 실행했을 때 알려 준 값이다.
+    return Response.json({ ...found, totalMs: ms, rowsRead } satisfies Plan);
+  }
   return Response.json(await postgresAnalyzer.explain(compiled.sql, compiled.values));
 };
 
@@ -66,7 +68,8 @@ const plan: Handler = async (request) => {
 const adviseQuery: Handler = async (request) => {
   await limitViewer(request, "trial");
   const { spec, token } = await readBody(request, specBody.extend({ token: z.string().min(1).max(2048) }));
-  const query = postgresQuery(spec);
+  if (spec.source !== "neon") throw new HttpError(400, "SQLite indexes are tried in the browser.");
+  const query = prepare(spec);
   await checkUsage("index_trials");
   await requireHuman(request, token);
   const analyzer = {
@@ -85,7 +88,7 @@ const adviseQuery: Handler = async (request) => {
         try { controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`)); } catch { open = false; } // 사용자가 화면을 떠난 경우
       };
       try {
-        send({ advice: await advise({ ...query, analyzer, onStep: (step) => send({ step }) }) });
+        send({ advice: await analyze({ ...query, analyzer, onStep: (step) => send({ step }) }, isAiReady() ? (trials, plan) => decide(query, plan, trials) : null) });
       } catch (error) {
         send({ error: describeError(error).message });
       }
@@ -93,6 +96,21 @@ const adviseQuery: Handler = async (request) => {
     },
   });
   return new Response(stream, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" } });
+};
+
+/** D1의 인덱스 시험은 브라우저의 사본에서 한다. 여기서는 AI가 잰 결과를 보고 다음에 할 일만 정한다. */
+const decideNext: Handler = async (request) => {
+  await limitViewer(request, "ai");
+  const { spec, trials } = await readBody(request, specBody.extend({ trials: trialResults }));
+  if (spec.source !== "d1") throw new HttpError(400, "PostgreSQL indexes are tried on the server.");
+  if (!isAiReady()) throw new HttpError(503, "AI is not set up here yet.");
+  const query = prepare(spec);
+  const measured = trials.map(({ indexes, ...times }) => {
+    const resolved = resolveIndexes(indexes, spec, query.catalog);
+    if (typeof resolved === "string") throw new HttpError(400, resolved);
+    return { indexes: resolved, ...times };
+  });
+  return Response.json(await decide(query, await explainD1(spec), measured));
 };
 
 /** 문장을 노드 구성으로 바꾼다. AI를 쓸 수 없으면 규칙으로 해석한다. */
@@ -166,6 +184,7 @@ const ROUTES: [method: string, path: RegExp, handler: Handler][] = [
   ["POST", /^\/api\/run$/, run],
   ["POST", /^\/api\/plan$/, plan],
   ["POST", /^\/api\/advise$/, adviseQuery],
+  ["POST", /^\/api\/advise\/next$/, decideNext],
   ["POST", /^\/api\/draft$/, draft],
   ["GET", /^\/api\/queries$/, listQueries],
   ["POST", /^\/api\/queries$/, saveQuery],

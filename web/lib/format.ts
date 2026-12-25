@@ -14,6 +14,9 @@ export class RequestError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
+/** 요청이 틀린 것이 아니라 서버나 DB를 잠시 쓸 수 없는 경우. */
+export const isUnavailable = (error: unknown) => error instanceof RequestError && (error.status === 0 || error.status >= 500);
+
 export async function postJson<Result>(url: string, body: object, method = "POST"): Promise<Result> {
   const response = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
     .catch(() => { throw new RequestError(0, "Could not reach the server."); });

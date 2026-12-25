@@ -4,8 +4,9 @@ import { compile } from "@/lib/compile";
 import { fromSqlite, walk, type Plan, type SqliteStep } from "@/lib/plan";
 import type { QueryResult } from "@/lib/saved";
 import type { Analyzer, Cell } from "@/lib/source";
-import type { QuerySpec } from "@/lib/spec";
-import { startAnalysis } from "@/lib/trials";
+import { rowsIn, type QuerySpec } from "@/lib/spec";
+import { postJson } from "@/lib/format";
+import { analyze, type Decision } from "@/lib/trials";
 import { CATALOGS } from "./sample";
 
 /**
@@ -51,7 +52,7 @@ function measure(db: Database, sql: string, values: string[]) {
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 function createAnalyzer(db: Database, spec: QuerySpec): Analyzer {
-  const rowsOf = (alias: string) => catalog.tables.find((table) => table.name === spec.tables.find((item) => item.id === alias)?.name)?.rows ?? 0;
+  const rowsOf = rowsIn(spec, catalog);
   return {
     async explain(sql, values) { return fromSqlite(steps(db, sql, values), measure(db, sql, values), rowsOf); },
     async tryIndexes(sql, values, indexes) {
@@ -81,12 +82,15 @@ export async function runInBrowser(spec: QuerySpec): Promise<QueryResult> {
 
 export async function explainInBrowser(spec: QuerySpec): Promise<Plan> {
   const { sql, values } = compile(spec, catalog);
-  return createAnalyzer(await open(), spec).explain(sql, values);
+  return { ...(await createAnalyzer(await open(), spec).explain(sql, values)), local: true };
 }
 
-export async function adviseInBrowser(spec: QuerySpec, onStep: (text: string) => void): Promise<Advice> {
+/** 시험은 여기서 하고, 무엇을 시험할지와 결론은 서버를 통해 AI가 정한다. */
+export async function adviseInBrowser(spec: QuerySpec, aiReady: boolean, onStep: (text: string) => void): Promise<Advice> {
   onStep("Preparing the test data");
   const analyzer = createAnalyzer(await open(), spec);
-  const { byRules } = await startAnalysis({ spec, compiled: compile(spec, catalog), catalog, analyzer, onStep });
-  return byRules();
+  return analyze({ spec, compiled: compile(spec, catalog), catalog, analyzer, onStep }, aiReady ? (trials) => postJson<Decision>("/api/advise/next", {
+    spec,
+    trials: trials.map(({ indexes, beforeMs, afterMs, used }) => ({ indexes: indexes.map(({ table, columns }) => ({ table, columns })), beforeMs, afterMs, used })),
+  }) : null);
 }

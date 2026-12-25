@@ -177,7 +177,7 @@ export function Editor({ initialSpec, existing: initialExisting, signedIn, aiRea
             tabs={[
               { name: "Table", content: result ? <div className={stale ? "opacity-50" : ""}><ResultGrid columns={result.columns} rows={result.rows} /></div> : <Empty running={running} /> },
               { name: "Chart", content: result ? <div className={stale ? "opacity-50" : ""}><ResultChart columns={result.columns} rows={result.rows} settings={spec.chart} onChange={(chart) => change((current) => ({ ...current, chart }))} /></div> : <Empty running={running} /> },
-              { name: "Performance", content: compiled.ok ? <Performance key={key} spec={spec} catalog={catalog} turnstileKey={turnstileKey} /> : <Empty running={false} /> },
+              { name: "Performance", content: compiled.ok ? <Performance key={key} spec={spec} catalog={catalog} aiReady={aiReady} turnstileKey={turnstileKey} /> : <Empty running={false} /> },
               { name: "SQL", content: compiled.ok ? <SqlView spec={spec} catalog={catalog} /> : <Empty running={false} /> },
             ]}
           />
@@ -205,7 +205,7 @@ function Empty({ running }: { running: boolean }) {
 
 /** DB가 알려 주면 읽은 행 수도 보여준다. 적은 행을 얻으려고 많은 행을 읽는 쿼리가 느린 쿼리다. */
 function describeResult({ rows, ms: elapsed, rowsRead, cached, local }: QueryResult) {
-  const parts = [`${rows.length.toLocaleString("en-US")} rows`, cached ? "cached result" : ms(elapsed)];
+  const parts = [`${rows.length.toLocaleString("en-US")} ${rows.length === 1 ? "row" : "rows"}`, cached ? "cached result" : ms(elapsed)];
   if (rowsRead) parts.push(`${rowsRead.toLocaleString("en-US")} rows read${cached ? " the first time" : ""}`);
   if (local) parts.push("run in your browser because today's quota is used up");
   return parts.join(", ");

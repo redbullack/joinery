@@ -39,7 +39,7 @@ export function findCandidates(spec: QuerySpec, plan: Plan, catalog: Catalog): C
   return candidates.sort((a, b) => Number(b.reason === FILTER) - Number(a.reason === FILTER)); // 조건 열이 행을 가장 많이 줄이므로 먼저 시험한다.
 }
 
-export function findTips(spec: QuerySpec, plan: Plan, compiled: Compiled): string[] {
+export function findTips(spec: QuerySpec, plan: Plan, compiled: Compiled, catalog: Catalog): string[] {
   const nodes = walk(plan.root);
   const tips: string[] = [];
   if (spec.filters.length === 0 && spec.columns.some((column) => column.aggregate) && nodes.some((node) => node.kind === "full_scan" && node.rows >= LARGE_ROWS))
@@ -49,8 +49,12 @@ export function findTips(spec: QuerySpec, plan: Plan, compiled: Compiled): strin
   if (nodes.some((node) => node.kind === "full_scan" && Math.max(node.rows, 1) / Math.max(node.estimatedRows, 1) > 10))
     tips.push("The database misjudged the number of rows by more than 10×. Refreshing its statistics (ANALYZE) can lead to a better plan.");
   if (spec.filters.some((filter) => filter.op === "contains"))
-    tips.push("“contains” cannot use a regular index. If you know the exact value, use “equals”.");
-  if (spec.filters.some((filter) => filter.op === "like" && /^[%_]/.test(filter.value)))
+    tips.push("“LIKE %…%” cannot use a regular index. If you know the exact value, use “=”.");
+  const kindOf = ({ table, column }: { table: string; column: string }) =>
+    catalog.tables.find((item) => item.name === spec.tables.find((entry) => entry.id === table)?.name)?.columns.find((item) => item.name === column)?.kind;
+  if (spec.filters.some((filter) => filter.op === "like" && kindOf(filter) !== "text"))
+    tips.push("LIKE on a number or date compares it as text, so a regular index does not help. A range such as >= and <= is faster.");
+  if (spec.filters.some((filter) => filter.op === "like" && kindOf(filter) === "text" && /^[%_]/.test(filter.value)))
     tips.push("A LIKE pattern that starts with % or _ cannot use a regular index. If you know how the value begins, write it first, like “Cord%”.");
   if (compiled.warnings.length > 0) tips.push("Apart from speed, some values may be counted twice. Check the notice above the result first.");
   return tips;

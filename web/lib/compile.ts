@@ -133,14 +133,15 @@ function filterSql(filter: SpecFilter, info: CatalogColumn, ref: string, bind: (
 
   const value = filter.value.trim();
   if (value === "") throw new SpecError(`Enter a value for the ${info.label} filter.`);
-  if (info.kind === "number" && !/^-?\d{1,15}(\.\d{1,6})?$/.test(value)) throw new SpecError(`The ${info.label} filter needs a number.`);
-  if (isTime(info.kind)) return dateFilterSql(op, info, ref, value, bind);
-
   // 값에 %와 _를 직접 쓴다. 앞뒤 공백도 패턴이므로 다듬지 않는다.
   if (op === "like") {
     if (/(^|[^\\])(\\\\)*\\$/.test(filter.value)) throw new SpecError(`The LIKE pattern for ${info.label} cannot end with a single \\.`);
-    return `${ref} LIKE ${bind(filter.value)}${escape}`;
+    // 숫자와 날짜는 글자로 바꿔 비교한다. 날짜는 "2026-02%"처럼 쓸 수 있다.
+    return `${info.kind === "text" ? ref : `CAST(${ref} AS TEXT)`} LIKE ${bind(filter.value)}${escape}`;
   }
+  if (info.kind === "number" && !/^-?\d{1,15}(\.\d{1,6})?$/.test(value)) throw new SpecError(`The ${info.label} filter needs a number.`);
+  if (isTime(info.kind)) return dateFilterSql(op, info, ref, value, bind);
+
   if (op === "contains") {
     const pattern = `%${value.replace(/[\\%_]/g, "\\$&")}%`;
     return engine === "PostgreSQL" ? `${ref} ILIKE ${bind(pattern)}` : `${ref} LIKE ${bind(pattern)}${escape}`;

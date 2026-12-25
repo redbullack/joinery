@@ -21,6 +21,13 @@ for (const message of ["Monthly sales", "2026년 분류별 매출", "Top 5 regio
   last = { ...spec, source: "neon" };
 }
 
+// 날짜와 숫자의 LIKE도 두 DB에서 같은 뜻이어야 한다.
+for (const [column, value] of [["ordered_at", "2026-02-1%"], ["id", "10_"]]) {
+  const spec = { ...empty, tables: [{ id: "t1", name: "orders", x: 0, y: 0 }], columns: [{ id: "c1", table: "t1", column: "id", aggregate: "count" }], filters: [{ id: "f1", table: "t1", column, op: "like", value }] };
+  const [d1, neon] = await Promise.all(["d1", "neon"].map(async (source) => JSON.parse(await post("/api/run", { spec: { ...spec, source } })).rows[0][0]));
+  assert.ok(d1 > 0 && d1 === neon, `${column} LIKE ${value}: ${d1}, ${neon}`);
+}
+
 const { root } = JSON.parse(await post("/api/plan", { spec: last }));
 assert.ok(root, "실행계획이 없음");
 // 토큰은 Turnstile의 테스트 키가 받아 주는 값이다.

@@ -3,7 +3,8 @@ import { compile } from "@/lib/compile";
 import { CATALOGS } from "@/lib/sample";
 import type { QueryResult } from "@/lib/saved";
 import type { Cell, RunResult } from "@/lib/source";
-import type { QuerySpec } from "@/lib/spec";
+import { fromSqlite, type Plan, type SqliteStep } from "@/lib/plan";
+import { rowsIn, type QuerySpec } from "@/lib/spec";
 import { runPostgres } from "./postgres";
 import { addUsage, checkUsage } from "./usage";
 
@@ -34,4 +35,11 @@ export async function runSpec(spec: QuerySpec): Promise<QueryResult> {
       waitUntil(env.SYSTEM_DB.prepare("INSERT OR REPLACE INTO result_cache VALUES (?, ?, ?)").bind(slot, key, text).run().catch((error) => console.error("결과 저장 실패", error)));
   }
   return { ...result, columns: output, ranAt: new Date().toISOString(), ...(saved && { cached: true }) };
+}
+
+/** D1이 실제로 고른 실행계획. 계획만 묻는 것이라 읽기 한도를 쓰지 않는다. 시간은 모르므로 0으로 둔다. */
+export async function explainD1(spec: QuerySpec): Promise<Plan> {
+  const { sql, values } = compile(spec, CATALOGS.d1);
+  const { results } = await env.SAMPLE_DB.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(...values).all<SqliteStep>();
+  return fromSqlite(results, 0, rowsIn(spec, CATALOGS.d1));
 }

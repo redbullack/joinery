@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { describeIndex, ms, pickBest, type Advice, type Trial } from "@/lib/advice";
-import { postJson, tableColor } from "@/lib/format";
+import { isUnavailable, postJson, tableColor } from "@/lib/format";
 import type { Plan, PlanNode } from "@/lib/plan";
 import type { Catalog, QuerySpec } from "@/lib/spec";
 import { proveHuman } from "@/lib/turnstile";
@@ -11,8 +11,8 @@ type Props = { spec: QuerySpec; catalog: Catalog };
 
 const count = (rows: number) => `${rows.toLocaleString("en-US")} ${rows === 1 ? "row" : "rows"}`;
 
-/** 쿼리의 어느 단계가 오래 걸리는지 보여주고, 개선 방법을 찾는다. PostgreSQL은 서버에서, SQLite는 브라우저의 사본에서 분석한다. */
-export function Performance({ spec, catalog, turnstileKey }: Props & { turnstileKey: string | null }) {
+/** 쿼리의 어느 단계가 오래 걸리는지 보여주고, 개선 방법을 찾는다. 인덱스 시험은 PostgreSQL이면 서버에서, SQLite면 브라우저의 사본에서 한다. */
+export function Performance({ spec, catalog, aiReady, turnstileKey }: Props & { aiReady: boolean; turnstileKey: string | null }) {
   const inBrowser = catalog.engine === "SQLite";
   const challenge = useRef<HTMLDivElement>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
@@ -23,7 +23,12 @@ export function Performance({ spec, catalog, turnstileKey }: Props & { turnstile
 
   const measure = async () => {
     setBusy("plan"); setError(null);
-    try { setPlan(await (inBrowser ? import("@/lib/sandbox").then((sandbox) => sandbox.explainInBrowser(spec)) : postJson<Plan>("/api/plan", { spec }))); } catch (reason) { setError((reason as Error).message); }
+    try {
+      setPlan(await postJson<Plan>("/api/plan", { spec }).catch(async (reason) => {
+        if (!inBrowser || !isUnavailable(reason)) throw reason;
+        return (await import("@/lib/sandbox")).explainInBrowser(spec);
+      }));
+    } catch (reason) { setError((reason as Error).message); }
     setBusy(null);
   };
 
@@ -33,7 +38,7 @@ export function Performance({ spec, catalog, turnstileKey }: Props & { turnstile
     try {
       if (inBrowser) {
         const { adviseInBrowser } = await import("@/lib/sandbox");
-        setAdvice(await adviseInBrowser(spec, addStep));
+        setAdvice(await adviseInBrowser(spec, aiReady, addStep));
         setBusy(null);
         return;
       }
@@ -102,7 +107,7 @@ function PlanSteps({ plan, spec, catalog }: { plan: Plan } & Props) {
 
   return (
     <div className="mt-3">
-      <p className="text-sm text-muted"><b className="text-2xl font-semibold text-ink">{ms(plan.totalMs)}</b> in total. {plan.untimed ? "Steps run from top to bottom. SQLite does not report the time of each step." : "Steps run from the bottom up."}</p>
+      <p className="text-sm text-muted"><b className="text-2xl font-semibold text-ink">{ms(plan.totalMs)}</b> in total{plan.rowsRead ? `, ${count(plan.rowsRead)} read` : ""}. {plan.untimed ? `${plan.local ? "D1 was not available, so this comes from the copy in your browser. " : "Reported by D1. "}Steps run from top to bottom. SQLite does not report the time of each step.` : "Steps run from the bottom up."}</p>
       <ol className="mt-3 text-sm">
         {flat.map(({ node, depth }, index) => {
           const label = labelOf(node.table);
@@ -118,7 +123,7 @@ function PlanSteps({ plan, spec, catalog }: { plan: Plan } & Props) {
               {!plan.untimed && <div className="mt-1 h-1.5 rounded-full bg-panel">
                 <div className="h-full rounded-full" style={{ width: `${(100 * node.selfMs) / slowest}%`, background: node.selfMs === slowest ? "var(--accent)" : "var(--muted)" }} />
               </div>}
-              {plan.untimed ? node.kind === "full_scan" && <p className="mt-1 text-xs text-accent">Reads all {count(node.rows)}</p> : <p className="mt-1 text-xs text-muted">
+              {plan.untimed ? node.kind === "full_scan" && <p className="mt-1 text-xs text-accent">Reads the whole table of {count(node.rows)}</p> : <p className="mt-1 text-xs text-muted">
                 {node.removedRows > 0 ? `Read ${count(node.rows + node.removedRows)} to get ${node.rows.toLocaleString("en-US")}` : count(node.rows)}{node.spilled && ", used the disk"}
               </p>}
             </li>
@@ -148,7 +153,7 @@ function AdviceView({ advice, inBrowser }: { advice: Advice; inBrowser: boolean 
         </div>
       )}
       {advice.tips.length > 0 && <ul className="list-disc space-y-1.5 pl-5">{advice.tips.map((tip) => <li key={tip}>{tip}</li>)}</ul>}
-      <p className="text-xs text-muted">{advice.by === "ai" ? "AI chose the indexes and wrote this explanation. The times were measured in the database." : inBrowser ? "Analyzed with built-in rules. The times were measured in this browser, so they vary by device." : "Analyzed with built-in rules. The times were measured in the database."}</p>
+      <p className="text-xs text-muted">{advice.by === "ai" ? `AI chose the indexes and wrote this explanation. The times were measured in ${inBrowser ? "this browser, so they vary by device" : "the database"}.` : inBrowser ? "Analyzed with built-in rules. The times were measured in this browser, so they vary by device." : "Analyzed with built-in rules. The times were measured in the database."}</p>
     </div>
   );
 }

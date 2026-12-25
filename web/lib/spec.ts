@@ -66,8 +66,8 @@ export const AGGREGATE_LABEL: Record<Aggregate, string> = {
 };
 export const BUCKET_LABEL: Record<Bucket, string> = { day: "Day", month: "Month", year: "Year" };
 export const OPERATOR_LABEL: Record<Operator, string> = {
-  eq: "equals", neq: "not equal to", gt: "greater than", gte: "at least", lt: "less than", lte: "at most",
-  contains: "contains", like: "LIKE", is_null: "is empty", not_null: "is not empty",
+  eq: "=", neq: "<>", gt: ">", gte: ">=", lt: "<", lte: "<=",
+  like: "LIKE", contains: "LIKE %…%", is_null: "IS NULL", not_null: "IS NOT NULL",
 };
 
 export const isTime = (kind: ColumnKind) => kind === "date" || kind === "datetime";
@@ -76,6 +76,10 @@ export const isTime = (kind: ColumnKind) => kind === "date" || kind === "datetim
 export const aggregatesFor = (kind: ColumnKind): Aggregate[] =>
   kind === "number" ? [...AGGREGATES] : isTime(kind) ? ["count", "count_distinct", "min", "max"] : ["count", "count_distinct"];
 export const operatorsFor = (kind: ColumnKind): Operator[] =>
-  kind === "text" ? ["eq", "neq", "contains", "like", "is_null", "not_null"] : ["eq", "neq", "gt", "gte", "lt", "lte", "is_null", "not_null"];
+  kind === "text" ? ["eq", "neq", "like", "contains", "is_null", "not_null"] : ["eq", "neq", "gt", "gte", "lt", "lte", "like", "is_null", "not_null"];
 
 export const needsValue = (op: Operator) => op !== "is_null" && op !== "not_null";
+
+/** 쿼리 안의 별칭으로 그 테이블의 크기를 찾는다. */
+export const rowsIn = (spec: QuerySpec, catalog: Catalog) => (alias: string) =>
+  catalog.tables.find((table) => table.name === spec.tables.find((item) => item.id === alias)?.name)?.rows ?? 0;

@@ -1,4 +1,4 @@
-import { postJson, RequestError } from "./format";
+import { isUnavailable, postJson } from "./format";
 import type { QueryResult } from "./saved";
 import type { QuerySpec } from "./spec";
 
@@ -7,8 +7,7 @@ export async function runQuery(spec: QuerySpec): Promise<QueryResult> {
   try {
     return await postJson<QueryResult>("/api/run", { spec });
   } catch (error) {
-    const unavailable = error instanceof RequestError && (error.status === 0 || error.status >= 500);
-    if (spec.source !== "d1" || !unavailable) throw error;
+    if (spec.source !== "d1" || !isUnavailable(error)) throw error;
     const { runInBrowser } = await import("./sandbox");
     return runInBrowser(spec);
   }

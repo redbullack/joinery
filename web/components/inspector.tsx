@@ -7,6 +7,8 @@ import {
   type Aggregate, type Bucket, type Catalog, type ColumnRef, type Operator, type QuerySpec, type SpecColumn, type SpecFilter,
 } from "@/lib/spec";
 
+const LIKE_EXAMPLE = { text: "e.g. Cord%", number: "e.g. 10%", time: "e.g. 2026-02%" };
+
 type Props = { spec: QuerySpec; catalog: Catalog; onChange: (change: (spec: QuerySpec) => QuerySpec) => void };
 
 const SORT_LABEL = { time: { desc: "Newest first", asc: "Oldest first" }, value: { desc: "High to low", asc: "Low to high" } };
@@ -100,11 +102,12 @@ export function Inspector({ spec, catalog, onChange }: Props) {
                       {info.values.map((value) => <option key={value}>{value}</option>)}
                     </select>
                   ) : (
-                    <input aria-label={`${info.label} value`} className="field" type={isTime(info.kind) ? "date" : "text"} inputMode={info.kind === "number" ? "decimal" : undefined}
-                      value={filter.value} maxLength={200} placeholder={filter.op === "like" ? "e.g. Cord%" : "Value"} onChange={(event) => editFilter(filter.id, { value: event.target.value })} />
+                    <input aria-label={`${info.label} value`} className="field" type={isTime(info.kind) && filter.op !== "like" ? "date" : "text"} inputMode={info.kind === "number" && filter.op !== "like" ? "decimal" : undefined}
+                      value={filter.value} maxLength={200} placeholder={filter.op === "like" ? LIKE_EXAMPLE[isTime(info.kind) ? "time" : info.kind === "number" ? "number" : "text"] : "Value"} onChange={(event) => editFilter(filter.id, { value: event.target.value })} />
                   ))}
                 </div>
                 {filter.op === "like" && <p className="mt-2 text-xs text-muted">% matches any characters, _ matches exactly one.</p>}
+                {filter.op === "contains" && <p className="mt-2 text-xs text-muted">Finds the text anywhere in the value. No need to type %.</p>}
               </li>
             );
           })}

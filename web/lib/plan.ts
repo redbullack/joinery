@@ -16,8 +16,8 @@ export type PlanNode = {
   children: PlanNode[];
 };
 
-/** untimed는 단계별 시간과 행 수를 모르고 순서만 아는 계획(SQLite)이다. */
-export type Plan = { totalMs: number; root: PlanNode; untimed?: boolean };
+/** untimed는 단계별 시간과 행 수를 모르고 순서만 아는 계획(SQLite)이다. rowsRead는 D1이 실제로 읽은 행 수, local은 브라우저의 사본에서 얻은 계획이라는 뜻이다. */
+export type Plan = { totalMs: number; root: PlanNode; untimed?: boolean; rowsRead?: number; local?: boolean };
 
 export const walk = (node: PlanNode): PlanNode[] => [node, ...node.children.flatMap(walk)];
 
