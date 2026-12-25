@@ -134,6 +134,11 @@ function filterSql(filter: SpecFilter, info: CatalogColumn, ref: string, bind: (
   if (info.kind === "number" && !/^-?\d{1,15}(\.\d{1,6})?$/.test(value)) throw new SpecError(`${info.label} 조건에는 숫자를 입력해 주세요.`);
   if (isTime(info.kind)) return dateFilterSql(op, info, ref, value, bind);
 
+  // 값에 %와 _를 직접 쓴다. 앞뒤 공백도 패턴이므로 다듬지 않는다.
+  if (op === "like") {
+    if (/(^|[^\\])(\\\\)*\\$/.test(filter.value)) throw new SpecError(`${info.label} 조건의 LIKE 값은 \\ 하나로 끝날 수 없습니다.`);
+    return `${ref} LIKE ${bind(filter.value)}`;
+  }
   if (op === "contains") {
     const pattern = `%${value.replace(/[\\%_]/g, "\\$&")}%`;
     return postgres ? `${ref} ILIKE ${bind(pattern)}` : `${ref} LIKE ${bind(pattern)}`;

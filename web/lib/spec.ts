@@ -14,10 +14,17 @@ export const AGGREGATES = ["count", "count_distinct", "sum", "avg", "min", "max"
 export type Aggregate = (typeof AGGREGATES)[number];
 export const BUCKETS = ["day", "month", "year"] as const;
 export type Bucket = (typeof BUCKETS)[number];
-export const OPERATORS = ["eq", "neq", "gt", "gte", "lt", "lte", "contains", "is_null", "not_null"] as const;
+export const OPERATORS = ["eq", "neq", "gt", "gte", "lt", "lte", "contains", "like", "is_null", "not_null"] as const;
 export type Operator = (typeof OPERATORS)[number];
 
+export const MERGES = ["sum", "avg", "min", "max"] as const;
+export type Merge = (typeof MERGES)[number];
+
 export const MAX_ROWS = 1000;
+
+/** 차트를 어떻게 그릴지. 고르지 않은 것은 결과를 보고 정한다. color의 "none"은 색으로 나누지 않는다는 뜻이다. */
+const chartSchema = z.object({ x: id, y: id, color: id, mark: z.enum(["line", "bar"]), merge: z.enum(MERGES) }).partial();
+export type ChartSettings = z.infer<typeof chartSchema>;
 
 export const querySpecSchema = z.object({
   source: z.enum(SOURCE_IDS),
@@ -27,6 +34,7 @@ export const querySpecSchema = z.object({
   filters: z.array(columnRef.extend({ id, op: z.enum(OPERATORS), value: z.string().max(200) })).max(12),
   sort: z.object({ column: id, direction: z.enum(["asc", "desc"]) }).nullable(),
   limit: z.number().int().min(1).max(MAX_ROWS),
+  chart: chartSchema.optional(),
 });
 
 export type QuerySpec = z.infer<typeof querySpecSchema>;
@@ -56,7 +64,7 @@ export const AGGREGATE_LABEL: Record<Aggregate, string> = {
 export const BUCKET_LABEL: Record<Bucket, string> = { day: "일별", month: "월별", year: "연도별" };
 export const OPERATOR_LABEL: Record<Operator, string> = {
   eq: "같음", neq: "같지 않음", gt: "보다 큼", gte: "이상", lt: "보다 작음", lte: "이하",
-  contains: "포함", is_null: "비어 있음", not_null: "비어 있지 않음",
+  contains: "포함", like: "LIKE", is_null: "비어 있음", not_null: "비어 있지 않음",
 };
 
 export const isTime = (kind: ColumnKind) => kind === "date" || kind === "datetime";
@@ -65,6 +73,6 @@ export const isTime = (kind: ColumnKind) => kind === "date" || kind === "datetim
 export const aggregatesFor = (kind: ColumnKind): Aggregate[] =>
   kind === "number" ? [...AGGREGATES] : isTime(kind) ? ["count", "count_distinct", "min", "max"] : ["count", "count_distinct"];
 export const operatorsFor = (kind: ColumnKind): Operator[] =>
-  kind === "text" ? ["eq", "neq", "contains", "is_null", "not_null"] : ["eq", "neq", "gt", "gte", "lt", "lte", "is_null", "not_null"];
+  kind === "text" ? ["eq", "neq", "contains", "like", "is_null", "not_null"] : ["eq", "neq", "gt", "gte", "lt", "lte", "is_null", "not_null"];
 
 export const needsValue = (op: Operator) => op !== "is_null" && op !== "not_null";

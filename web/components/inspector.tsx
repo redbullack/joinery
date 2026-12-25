@@ -94,16 +94,17 @@ export function Inspector({ spec, catalog, onChange }: Props) {
                   <select aria-label={`${info.label} 비교 방법`} className="field" value={filter.op} onChange={(event) => editFilter(filter.id, { op: event.target.value as Operator })}>
                     {operatorsFor(info.kind).map((op) => <option key={op} value={op}>{OPERATOR_LABEL[op]}</option>)}
                   </select>
-                  {needsValue(filter.op) && (info.values && filter.op !== "contains" ? (
+                  {needsValue(filter.op) && (info.values && filter.op !== "contains" && filter.op !== "like" ? (
                     <select aria-label={`${info.label} 값`} className="field" value={filter.value} onChange={(event) => editFilter(filter.id, { value: event.target.value })}>
                       {!info.values.includes(filter.value) && <option value={filter.value}>{filter.value || "고르기"}</option>}
                       {info.values.map((value) => <option key={value}>{value}</option>)}
                     </select>
                   ) : (
                     <input aria-label={`${info.label} 값`} className="field" type={isTime(info.kind) ? "date" : "text"} inputMode={info.kind === "number" ? "decimal" : undefined}
-                      value={filter.value} maxLength={200} placeholder="값" onChange={(event) => editFilter(filter.id, { value: event.target.value })} />
+                      value={filter.value} maxLength={200} placeholder={filter.op === "like" ? "예: 김%" : "값"} onChange={(event) => editFilter(filter.id, { value: event.target.value })} />
                   ))}
                 </div>
+                {filter.op === "like" && <p className="mt-2 text-xs text-muted">%는 여러 글자, _는 한 글자를 대신합니다.</p>}
               </li>
             );
           })}

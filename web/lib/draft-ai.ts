@@ -23,11 +23,12 @@ const describeCurrent = (spec: QuerySpec) => {
 
 const INSTRUCTIONS = `사용자의 한국어 요청을 데이터 조회 구성으로 바꾼다. 아래 카탈로그에 있는 source, 테이블, 열 이름만 쓴다.
 JSON 하나만 답한다:
-{"source":"...","columns":[{"table":"","column":"","aggregate":null|"count"|"count_distinct"|"sum"|"avg"|"min"|"max","bucket":null|"day"|"month"|"year"}],"filters":[{"table":"","column":"","op":"eq|neq|gt|gte|lt|lte|contains|is_null|not_null","value":""}],"sort":{"index":0,"direction":"asc|desc"}|null,"limit":100}
+{"source":"...","columns":[{"table":"","column":"","aggregate":null|"count"|"count_distinct"|"sum"|"avg"|"min"|"max","bucket":null|"day"|"month"|"year"}],"filters":[{"table":"","column":"","op":"eq|neq|gt|gte|lt|lte|contains|like|is_null|not_null","value":""}],"sort":{"index":0,"direction":"asc|desc"}|null,"limit":100}
 - 조인은 쓰지 않는다. 연결은 프로그램이 정한다.
 - 기준이 되는 열을 먼저, 계산하는 열을 나중에 둔다. sort.index는 columns의 순서(0부터)다.
 - 테이블의 건수는 그 테이블 번호 열의 count_distinct로 센다.
 - 날짜 값은 YYYY-MM-DD로 쓴다. lte는 그날 끝까지 포함한다.
+- like의 value에는 %와 _를 직접 넣는다. 단순히 들어 있는지는 contains를 쓴다.
 - limit는 최대 1000이다.`;
 
 export async function draftByAi(message: string, catalogs: Catalog[], current: QuerySpec): Promise<QuerySpec> {

@@ -48,6 +48,8 @@ export function findTips(spec: QuerySpec, plan: Plan, compiled: Compiled): strin
     tips.push("DB가 예상한 행 수와 실제가 10배 넘게 다릅니다. 통계를 새로 모으면(ANALYZE) 더 나은 방법을 고를 수 있습니다.");
   if (spec.filters.some((filter) => filter.op === "contains"))
     tips.push("'포함' 조건은 일반 인덱스를 쓰지 못합니다. 값이 정해져 있다면 '같음'으로 바꿔 보세요.");
+  if (spec.filters.some((filter) => filter.op === "like" && /^[%_]/.test(filter.value)))
+    tips.push("LIKE 값이 %나 _로 시작하면 일반 인덱스를 쓰지 못합니다. 앞부분을 알고 있다면 '김%'처럼 앞을 정해 주세요.");
   if (compiled.warnings.length > 0) tips.push("속도와 별개로 결과가 중복 계산될 수 있습니다. 결과 위의 안내를 먼저 확인하세요.");
   return tips;
 }

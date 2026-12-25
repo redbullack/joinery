@@ -1,5 +1,5 @@
 import { foreignEdges } from "./draft";
-import type { Catalog, QuerySpec, SpecJoin } from "./spec";
+import type { Catalog, QuerySpec, SpecColumn, SpecJoin } from "./spec";
 
 /** 화면에서 노드를 바꾸는 동작. 관련된 항목을 함께 정리해 항상 앞뒤가 맞는 구성을 돌려준다. */
 
@@ -31,6 +31,7 @@ export function removeTable(spec: QuerySpec, tableId: string): QuerySpec {
     columns,
     filters: spec.filters.filter((filter) => filter.table !== tableId),
     sort: spec.sort && columns.some((column) => column.id === spec.sort!.column) ? spec.sort : null,
+    chart: keepAxes(spec, columns),
   };
 }
 
@@ -40,9 +41,17 @@ export function toggleColumn(spec: QuerySpec, table: string, column: string): Qu
   return existing.reduce((current, item) => removeColumn(current, item.id), spec);
 }
 
-export const removeColumn = (spec: QuerySpec, id: string): QuerySpec => ({
-  ...spec, columns: spec.columns.filter((column) => column.id !== id), sort: spec.sort?.column === id ? null : spec.sort,
-});
+export function removeColumn(spec: QuerySpec, id: string): QuerySpec {
+  const columns = spec.columns.filter((column) => column.id !== id);
+  return { ...spec, columns, sort: spec.sort?.column === id ? null : spec.sort, chart: keepAxes(spec, columns) };
+}
 
-/** 결과에 영향을 주는 부분만 비교한다. 노드를 옮긴 것만으로 다시 실행할 필요는 없다. */
-export const resultKey = (spec: QuerySpec) => JSON.stringify({ ...spec, tables: spec.tables.map(({ id, name }) => [id, name]) });
+/** 뺀 열의 번호는 다음 열이 다시 쓴다. 차트에 그 번호가 남으면 엉뚱한 열이 축에 놓이므로 함께 지운다. */
+function keepAxes({ chart }: QuerySpec, columns: SpecColumn[]): QuerySpec["chart"] {
+  if (!chart) return undefined;
+  const keep = (id?: string) => (id === "none" || columns.some((column) => column.id === id) ? id : undefined);
+  return { ...chart, x: keep(chart.x), y: keep(chart.y), color: keep(chart.color) };
+}
+
+/** 결과에 영향을 주는 부분만 비교한다. 노드를 옮기거나 차트 모양을 바꾼 것만으로 다시 실행할 필요는 없다. */
+export const resultKey = (spec: QuerySpec) => JSON.stringify({ ...spec, chart: undefined, tables: spec.tables.map(({ id, name }) => [id, name]) });

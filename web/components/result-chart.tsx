@@ -1,58 +1,92 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { chartData, moveAxis, resolveAxes, type Axes, type ChartColumn, type ChartData } from "@/lib/chart";
 import type { OutputColumn } from "@/lib/compile";
-import { formatCell, formatCompact } from "@/lib/format";
+import { formatCompact } from "@/lib/format";
 import type { Cell } from "@/lib/sources/types";
+import { MERGES, type ChartSettings, type Merge } from "@/lib/spec";
 
-const MAX_BARS = 30;
-const MAX_SERIES = 5;
-const HEIGHT = 300;
-const PAD = { top: 14, right: 16, bottom: 30, left: 60 };
+const HEIGHT = 320;
+const MERGE_LABEL: Record<Merge, string> = { sum: "합계", avg: "평균", min: "최솟값", max: "최댓값" };
+const colorOf = (index: number) => `var(--c${index + 1})`;
 
-type Props = { columns: OutputColumn[]; rows: Cell[][] };
+type Props = { columns: OutputColumn[]; rows: Cell[][]; settings?: ChartSettings; onChange?: (settings: ChartSettings) => void };
 
-/** 결과의 모양을 보고 차트를 고른다. 날짜가 있으면 선, 없으면 가로 막대로 그린다. */
-export function ResultChart({ columns, rows }: Props) {
-  const measures = columns.map((column, index) => ({ ...column, index })).filter((column) => column.numeric);
-  const dimensions = columns.map((column, index) => ({ ...column, index })).filter((column) => !column.numeric);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const measure = measures.find((column) => column.id === chosen) ?? measures[0];
-  const time = dimensions.find((column) => column.time);
-  const category = dimensions.find((column) => !column.time);
+/** 축에 놓을 열을 고르는 차트. onChange가 없으면(공유 화면) 보는 동안만 바뀐다. */
+export function ResultChart({ columns, rows, settings, onChange }: Props) {
+  const [local, setLocal] = useState(settings);
+  const chosen = onChange ? settings : local;
+  const axes = resolveAxes(columns, chosen);
+  if (!axes) return <p className="py-10 text-center text-muted">차트에는 숫자 열과 기준이 될 다른 열이 하나씩 필요합니다.</p>;
 
-  if (!measure || dimensions.length === 0)
-    return <p className="py-10 text-center text-muted">차트에는 기준이 되는 열과 숫자 열이 하나씩 필요합니다.</p>;
+  const data = chartData(rows, axes);
+  const update = (change: ChartSettings) => (onChange ?? setLocal)({ ...chosen, ...change });
+  const options = columns.map((column, index): ChartColumn => ({ ...column, index }));
+  const pickAxis = (side: "x" | "y") => (id: string) => update(moveAxis(axes, side, options.find((column) => column.id === id)!));
+  const asOptions = (items: ChartColumn[]) => items.map((column) => [column.id, column.label] as const);
 
   return (
     <div>
-      {measures.length > 1 && (
-        <label className="mb-3 flex w-fit items-center gap-2 text-sm text-muted">
-          값
-          <select className="field w-auto text-ink" value={measure.id} onChange={(event) => setChosen(event.target.value)}>
-            {measures.map((column) => <option key={column.id} value={column.id}>{column.label}</option>)}
-          </select>
-        </label>
-      )}
-      {time
-        ? <Lines rows={rows} time={time.index} series={category?.index ?? null} value={measure.index} label={measure.label} />
-        : <Bars rows={rows} labels={dimensions.map((column) => column.index)} value={measure.index} label={measure.label} />}
+      <div className="mb-5 flex flex-wrap gap-x-4 gap-y-2">
+        <Choice label="X축" value={axes.x.id} options={asOptions(options)} onChange={pickAxis("x")} />
+        <Choice label="Y축" value={axes.y.id} options={asOptions(options)} onChange={pickAxis("y")} />
+        {axes.colorOptions.length > 0 && (
+          <Choice label="색 구분" value={axes.color?.id ?? "none"} options={[["none", "없음"], ...asOptions(axes.colorOptions)]} onChange={(color) => update({ color })} />
+        )}
+        {!axes.horizontal && (
+          <Choice label="모양" value={axes.mark} options={[["line", "선"], ["bar", "막대"]]} onChange={(mark) => update({ mark: mark as "line" | "bar" })} />
+        )}
+        {data.merged && (
+          <Choice label="겹치는 값" value={axes.merge} options={MERGES.map((merge) => [merge, MERGE_LABEL[merge]] as const)} onChange={(merge) => update({ merge: merge as Merge })} />
+        )}
+      </div>
+      {axes.horizontal ? <Bars axes={axes} data={data} /> : <Plot axes={axes} data={data} />}
+      <p className="mt-3 text-sm text-muted empty:hidden">
+        {[
+          data.keys.length < data.totalKeys && `${axes.axis.label} ${data.totalKeys.toLocaleString()}개 가운데 앞의 ${data.keys.length}개를 그렸습니다.`,
+          data.series.length < data.totalSeries && `${axes.color?.label} ${data.totalSeries.toLocaleString()}개 가운데 값이 큰 ${data.series.length}개를 그렸습니다.`,
+          data.merged && `한 자리에 여러 행이 겹쳐 ${MERGE_LABEL[axes.merge]} 하나로 묶었습니다.`,
+        ].filter(Boolean).join(" ")}
+      </p>
     </div>
   );
 }
 
-function Bars({ rows, labels, value, label }: { rows: Cell[][]; labels: number[]; value: number; label: string }) {
-  const shown = rows.slice(0, MAX_BARS).map((row) => ({ name: labels.map((index) => formatCell(row[index])).join(", "), amount: Number(row[value] ?? 0) }));
-  const limit = Math.max(...shown.map((bar) => Math.abs(bar.amount)), 0) || 1;
+function Choice({ label, value, options, onChange }: { label: string; value: string; options: (readonly [string, string])[]; onChange: (value: string) => void }) {
+  return (
+    <label className="flex items-center gap-2 text-sm text-muted">
+      {label}
+      <select className="field w-auto max-w-48 text-ink" value={value} onChange={(event) => onChange(event.target.value)}>
+        {options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      </select>
+    </label>
+  );
+}
+
+/** 이름이 세로축에 놓인 가로 막대. */
+function Bars({ axes, data }: { axes: Axes; data: ChartData }) {
+  const limit = Math.max(...data.series.flatMap((item) => data.keys.map((key) => Math.abs(item.points.get(key) ?? 0))), 0) || 1;
   return (
     <figure>
-      <figcaption className="mb-3 text-sm text-muted">{label}{rows.length > MAX_BARS && `, ${rows.length.toLocaleString()}개 가운데 앞의 ${MAX_BARS}개`}</figcaption>
-      <ul className="space-y-2 text-sm">
-        {shown.map((bar, index) => (
-          <li key={index} className="grid grid-cols-[minmax(4rem,9rem)_minmax(0,1fr)_auto] items-center gap-3">
-            <span className="truncate" title={bar.name}>{bar.name}</span>
-            <span className={`h-4 rounded-r ${bar.amount < 0 ? "opacity-50" : ""}`} style={{ width: `${(100 * Math.abs(bar.amount)) / limit}%`, background: "var(--c1)" }} />
-            <span className="text-right tabular-nums">{bar.amount.toLocaleString("ko-KR")}</span>
+      <figcaption className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+        {axes.color ? data.series.map((item, index) => <Legend key={item.name} color={colorOf(index)}>{item.name}</Legend>) : <span className="text-muted">{axes.value.label}</span>}
+      </figcaption>
+      <ul className={`text-sm ${axes.color ? "space-y-4" : "space-y-2"}`}>
+        {data.keys.map((key) => (
+          <li key={key} className="grid grid-cols-[minmax(4rem,9rem)_minmax(0,1fr)] items-center gap-3">
+            <span className="truncate" title={key}>{key}</span>
+            <div className="space-y-1">
+              {data.series.map((item, index) => {
+                const amount = item.points.get(key);
+                return amount === undefined ? null : (
+                  <div key={item.name} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+                    <span className={`h-4 rounded-r ${amount < 0 ? "opacity-50" : ""}`} style={{ width: `${(100 * Math.abs(amount)) / limit}%`, background: colorOf(index) }} />
+                    <span className="min-w-28 text-right tabular-nums">{amount.toLocaleString("ko-KR")}</span>
+                  </div>
+                );
+              })}
+            </div>
           </li>
         ))}
       </ul>
@@ -60,7 +94,8 @@ function Bars({ rows, labels, value, label }: { rows: Cell[][]; labels: number[]
   );
 }
 
-function Lines({ rows, time, series, value, label }: { rows: Cell[][]; time: number; series: number | null; value: number; label: string }) {
+/** 값이 세로축에 놓인 선 또는 세로 막대. */
+function Plot({ axes, data: { keys, series } }: { axes: Axes; data: ChartData }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(700);
   const [active, setActive] = useState<number | null>(null);
@@ -70,65 +105,68 @@ function Lines({ rows, time, series, value, label }: { rows: Cell[][]; time: num
     return () => observer.disconnect();
   }, []);
 
-  const times = [...new Set(rows.map((row) => String(row[time] ?? "")))].filter(Boolean).sort();
-  const totals = new Map<string, number>();
-  for (const row of rows) {
-    const name = series === null ? label : formatCell(row[series]);
-    totals.set(name, (totals.get(name) ?? 0) + Math.abs(Number(row[value] ?? 0)));
-  }
-  const names = [...totals].sort((a, b) => b[1] - a[1]).slice(0, MAX_SERIES).map(([name]) => name);
-  const lines = names.map((name, index) => {
-    const points = new Map<string, number>();
-    for (const row of rows) if ((series === null || formatCell(row[series]) === name) && row[value] !== null) points.set(String(row[time]), Number(row[value]));
-    return { name, color: `var(--c${index + 1})`, points };
-  });
+  const bar = axes.mark === "bar";
+  const inner = width - 60 - 16;
+  const names = keys.map((key) => (axes.axis.time ? key.slice(0, 10) : key.length > 9 ? `${key.slice(0, 8)}…` : key));
+  // 이름이 서로 닿으면 기울이고, 시간과 숫자는 띄엄띄엄 적는다.
+  const spaced = axes.axis.time || axes.axis.numeric;
+  const tilted = !spaced && Math.max(...names.map((name) => name.length), 0) * 13 > inner / keys.length;
+  const labelEvery = spaced ? Math.max(Math.ceil(keys.length / Math.max(Math.floor(width / 90), 2)), 1) : 1;
+  const pad = { top: 14, right: 16, bottom: tilted ? 84 : 30, left: 60 };
 
-  const all = lines.flatMap((line) => [...line.points.values()]);
+  const all = series.flatMap((item) => keys.flatMap((key) => item.points.get(key) ?? []));
   const [low, high] = [Math.min(0, ...all), Math.max(0, ...all)];
   const step = niceStep((high - low || 1) / 4);
   const [bottom, top] = [Math.floor(low / step) * step, Math.max(Math.ceil(high / step) * step, step)];
   const ticks = Array.from({ length: Math.round((top - bottom) / step) + 1 }, (_, index) => bottom + index * step);
-  const x = (index: number) => PAD.left + (times.length < 2 ? 0.5 : index / (times.length - 1)) * (width - PAD.left - PAD.right);
-  const y = (amount: number) => PAD.top + ((top - amount) / (top - bottom)) * (HEIGHT - PAD.top - PAD.bottom);
-  const current = active ?? times.length - 1;
-  const labelEvery = Math.max(Math.ceil(times.length / Math.max(Math.floor(width / 90), 2)), 1);
+  const band = inner / Math.max(keys.length, 1);
+  const x = (index: number) => pad.left + (bar ? (index + 0.5) * band : (keys.length < 2 ? 0.5 : index / (keys.length - 1)) * inner);
+  const y = (amount: number) => pad.top + ((top - amount) / (top - bottom)) * (HEIGHT - pad.top - pad.bottom);
+  const barWidth = Math.min((band * 0.75) / series.length, 48);
+  const shown = active !== null && active < keys.length ? active : null;
+  const current = shown ?? (bar ? null : keys.length - 1);
 
   const pick = (clientX: number) => {
-    const ratio = (clientX - box.current!.getBoundingClientRect().left - PAD.left) / (width - PAD.left - PAD.right);
-    setActive(Math.min(Math.max(Math.round(ratio * (times.length - 1)), 0), times.length - 1));
+    const offset = clientX - box.current!.getBoundingClientRect().left - pad.left;
+    const index = bar ? Math.floor(offset / band) : Math.round((offset / inner) * (keys.length - 1));
+    setActive(Math.min(Math.max(index, 0), keys.length - 1));
   };
 
   return (
     <figure>
       <figcaption className="mb-2 flex min-h-6 flex-wrap gap-x-5 gap-y-1 text-sm">
-        <span className="text-muted">{times[current]}</span>
-        {lines.map((line) => (
-          <span key={line.name} className="flex items-center gap-1.5">
-            <span className="h-0.5 w-4" style={{ background: line.color }} />
-            {line.name} <b className="tabular-nums">{line.points.get(times[current])?.toLocaleString("ko-KR") ?? "—"}</b>
-          </span>
+        {current !== null && <span className="text-muted">{keys[current]}</span>}
+        {series.map((item, index) => (
+          <Legend key={item.name} color={colorOf(index)}>
+            {item.name} {current !== null && <b className="tabular-nums">{item.points.get(keys[current])?.toLocaleString("ko-KR") ?? "—"}</b>}
+          </Legend>
         ))}
-        {totals.size > MAX_SERIES && <span className="text-muted">{totals.size}개 가운데 큰 {MAX_SERIES}개</span>}
       </figcaption>
       <div ref={box} onPointerMove={(event) => pick(event.clientX)} onPointerDown={(event) => pick(event.clientX)} onPointerLeave={() => setActive(null)}>
-        <svg width={width} height={HEIGHT} role="img" aria-label={`${label} 추이`} className="block max-w-full text-[13px]">
+        <svg width={width} height={HEIGHT} role="img" aria-label={`${axes.axis.label}에 따른 ${axes.value.label}`} className="block max-w-full text-[13px]">
+          {bar && shown !== null && <rect x={x(shown) - band / 2} y={pad.top} width={band} height={HEIGHT - pad.top - pad.bottom} fill="var(--panel)" />}
           {ticks.map((tick) => (
             <g key={tick}>
-              <line x1={PAD.left} x2={width - PAD.right} y1={y(tick)} y2={y(tick)} stroke="var(--line)" />
-              <text x={PAD.left - 8} y={y(tick) + 4} textAnchor="end" fill="var(--muted)">{formatCompact(tick)}</text>
+              <line x1={pad.left} x2={width - pad.right} y1={y(tick)} y2={y(tick)} stroke="var(--line)" />
+              <text x={pad.left - 8} y={y(tick) + 4} textAnchor="end" fill="var(--muted)">{formatCompact(tick)}</text>
             </g>
           ))}
-          {times.map((item, index) => index % labelEvery === 0 && (
-            <text key={item} x={x(index)} y={HEIGHT - 8} textAnchor={index === 0 ? "start" : "middle"} fill="var(--muted)">{item.slice(0, 10)}</text>
+          {names.map((name, index) => index % labelEvery === 0 && (tilted
+            ? <text key={keys[index]} transform={`translate(${x(index) + 4} ${HEIGHT - pad.bottom + 16}) rotate(-40)`} textAnchor="end" fill="var(--muted)">{name}</text>
+            : <text key={keys[index]} x={x(index)} y={HEIGHT - 8} textAnchor={index === 0 && !bar ? "start" : "middle"} fill="var(--muted)">{name}</text>
           ))}
-          {active !== null && <line x1={x(current)} x2={x(current)} y1={PAD.top} y2={HEIGHT - PAD.bottom} stroke="var(--muted)" />}
-          {lines.map((line) => {
-            const points = times.flatMap((item, index) => (line.points.has(item) ? [[x(index), y(line.points.get(item)!)] as const] : []));
-            const amount = line.points.get(times[current]);
+          {!bar && shown !== null && <line x1={x(shown)} x2={x(shown)} y1={pad.top} y2={HEIGHT - pad.bottom} stroke="var(--muted)" />}
+          {series.map((item, order) => {
+            const points = keys.flatMap((key, index) => (item.points.has(key) ? [{ index, amount: item.points.get(key)! }] : []));
+            if (bar) return points.map(({ index, amount }) => (
+              <rect key={`${item.name}:${index}`} x={x(index) + (order - series.length / 2) * barWidth} y={Math.min(y(amount), y(0))}
+                width={Math.max(barWidth - (barWidth > 4 ? 1 : 0), 0.5)} height={Math.abs(y(amount) - y(0))} fill={colorOf(order)} />
+            ));
+            const amount = current === null ? undefined : item.points.get(keys[current]);
             return (
-              <g key={line.name}>
-                <polyline points={points.map((point) => point.join()).join(" ")} fill="none" stroke={line.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-                {amount !== undefined && <circle cx={x(current)} cy={y(amount)} r={5} fill={line.color} stroke="var(--page)" strokeWidth={2} />}
+              <g key={item.name}>
+                <polyline points={points.map((point) => `${x(point.index)},${y(point.amount)}`).join(" ")} fill="none" stroke={colorOf(order)} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+                {amount !== undefined && <circle cx={x(current!)} cy={y(amount)} r={5} fill={colorOf(order)} stroke="var(--page)" strokeWidth={2} />}
               </g>
             );
           })}
@@ -136,6 +174,10 @@ function Lines({ rows, time, series, value, label }: { rows: Cell[][]; time: num
       </div>
     </figure>
   );
+}
+
+function Legend({ color, children }: { color: string; children: React.ReactNode }) {
+  return <span className="flex items-center gap-1.5"><span className="size-3 rounded-sm" style={{ background: color }} />{children}</span>;
 }
 
 function niceStep(raw: number) {

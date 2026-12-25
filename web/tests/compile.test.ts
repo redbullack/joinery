@@ -19,6 +19,14 @@ describe("SQL 만들기", () => {
     expect(compile(month, mysql).sql).toContain("LIKE ?");
   });
 
+  it("LIKE는 입력한 패턴을 그대로 넘긴다", () => {
+    const like = (value: string) => compile(spec({ tables: [orders], columns: [status], filters: [{ ...status, op: "like", value }] }), shop);
+    expect(like("배송%")).toMatchObject({ values: ["배송%"], sql: expect.stringContaining('t1."status" LIKE $1') });
+    expect(like("100\\%").values).toEqual(["100\\%"]);
+    expect(() => like("배송\\")).toThrow(SpecError);
+    expect(() => like(" ")).toThrow(SpecError);
+  });
+
   it("입력한 값은 SQL에 넣지 않고 따로 넘긴다", () => {
     const { sql, values } = compile(spec({ tables: [orders], columns: [status], filters: [{ ...status, op: "eq", value: "'; DROP TABLE orders; --" }] }), shop);
     expect(sql).not.toContain("DROP");

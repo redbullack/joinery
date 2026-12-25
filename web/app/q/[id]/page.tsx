@@ -42,7 +42,7 @@ export default async function SavedPage({ params }: Props) {
           <ShareControls id={saved.id} mine={saved.mine} visibility={saved.visibility} />
         </div>
         <Tabs initial={0} aside={`${saved.result.rows.length.toLocaleString()}행`} tabs={[
-          { name: "차트", content: <ResultChart columns={saved.result.columns} rows={saved.result.rows} /> },
+          { name: "차트", content: <ResultChart columns={saved.result.columns} rows={saved.result.rows} settings={saved.spec.chart} /> },
           { name: "표", content: <ResultGrid columns={saved.result.columns} rows={saved.result.rows} /> },
           { name: "SQL", content: <SqlView sql={sql} values={values} /> },
         ]} />

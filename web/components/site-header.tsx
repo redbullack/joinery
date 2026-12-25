@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Viewer } from "@/lib/auth";
 import { SignOut } from "./sign-out";
+import { ThemeToggle } from "./theme-toggle";
 
 export function SiteHeader({ viewer }: { viewer: Viewer | null }) {
   return (
@@ -25,6 +26,7 @@ export function SiteHeader({ viewer }: { viewer: Viewer | null }) {
         ) : (
           <Link href="/login" className="button">로그인</Link>
         )}
+        <ThemeToggle />
       </div>
     </header>
   );

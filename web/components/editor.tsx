@@ -6,7 +6,7 @@ import { compile, SpecError } from "@/lib/compile";
 import { addTable, resultKey } from "@/lib/edit";
 import { formatCell, postJson } from "@/lib/format";
 import type { QueryResult } from "@/lib/saved";
-import { emptySpec, querySpecSchema, type Catalog, type QuerySpec } from "@/lib/spec";
+import { emptySpec, querySpecSchema, type Catalog, type QuerySpec, type SourceId } from "@/lib/spec";
 import { ms } from "@/lib/advice";
 import { Canvas } from "./canvas";
 import { ChatBox } from "./chat-box";
@@ -22,12 +22,15 @@ type Props = { catalogs: Catalog[]; initialSpec: QuerySpec; existing: Existing |
 const STASH_KEY = "joinery-draft"; // 로그인하러 갔다 와도 만들던 노드를 잃지 않게 한다.
 const MAX_HISTORY = 50;
 
+type Result = QueryResult & { key: string };
+type Snapshot = { spec: QuerySpec; existing: Existing | null; result: Result | null };
+
 export function Editor({ catalogs, initialSpec, existing: initialExisting, signedIn, aiReady }: Props) {
   const [spec, setSpec] = useState(initialSpec);
-  const [history, setHistory] = useState<QuerySpec[]>([]);
+  const [history, setHistory] = useState<Snapshot[]>([]);
   const [existing, setExisting] = useState(initialExisting);
   const [fitKey, setFitKey] = useState("first");
-  const [result, setResult] = useState<(QueryResult & { key: string }) | null>(null);
+  const [result, setResult] = useState<Result | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const latestRun = useRef(0);
@@ -57,15 +60,22 @@ export function Editor({ catalogs, initialSpec, existing: initialExisting, signe
   const change = (update: (spec: QuerySpec) => QuerySpec) => {
     const next = update(spec);
     if (next === spec) return;
-    setHistory((current) => [...current, spec].slice(-MAX_HISTORY));
+    setHistory((current) => [...current, { spec, existing, result }].slice(-MAX_HISTORY));
     setSpec(next);
   };
   const replace = (next: QuerySpec) => { change(() => next); setFitKey(crypto.randomUUID()); void run(next); };
   const undo = () => {
     const previous = history.at(-1);
     if (!previous) return;
-    setSpec(previous);
+    setSpec(previous.spec);
+    setExisting(previous.existing);
+    setResult((current) => current ?? previous.result); // 비운 것을 되돌리면 그때의 결과도 다시 보여준다.
     setHistory(history.slice(0, -1));
+  };
+  const clear = (source: SourceId) => {
+    change(() => emptySpec(source));
+    latestRun.current++; // 실행 중이던 결과가 빈 화면에 나타나지 않게 한다.
+    setRunning(false); setResult(null); setExisting(null); setError(null);
   };
   const canRun = compiled.ok && !running;
 
@@ -108,7 +118,7 @@ export function Editor({ catalogs, initialSpec, existing: initialExisting, signe
           <div className="grid grid-cols-2 gap-2">
             {catalogs.map((item) => (
               <button key={item.source} type="button" aria-pressed={item.source === spec.source}
-                onClick={() => { if (item.source !== spec.source) { change(() => emptySpec(item.source)); setResult(null); setExisting(null); setError(null); } }}
+                onClick={() => { if (item.source !== spec.source) clear(item.source); }}
                 className="cursor-pointer rounded-md border border-line px-3 py-2 text-left hover:border-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-page">
                 <span className="block font-medium">{item.title}</span>
                 <span className="block text-xs opacity-75">{item.engine}</span>
@@ -136,6 +146,7 @@ export function Editor({ catalogs, initialSpec, existing: initialExisting, signe
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
           <h1 className="mr-auto min-w-0 truncate font-semibold">{existing?.title ?? "새 쿼리"}</h1>
           <button type="button" className="button" onClick={undo} disabled={history.length === 0}>되돌리기</button>
+          <button type="button" className="button" title="노드를 모두 비웁니다. 되돌리기로 살릴 수 있습니다." onClick={() => clear(spec.source)} disabled={spec.tables.length === 0}>초기화</button>
           {signedIn
             ? <SaveDialog spec={spec} disabled={!compiled.ok} existing={existing} onSaved={setExisting} />
             : <Link href="/login" className="button" onClick={() => sessionStorage.setItem(STASH_KEY, JSON.stringify(spec))}>로그인하고 저장</Link>}
@@ -155,7 +166,7 @@ export function Editor({ catalogs, initialSpec, existing: initialExisting, signe
             aside={result && <span aria-live="polite">{stale ? "구성이 바뀌었습니다. 다시 실행해 주세요" : `${result.rows.length.toLocaleString()}행, ${ms(result.ms)}`}</span>}
             tabs={[
               { name: "표", content: result ? <div className={stale ? "opacity-50" : ""}><ResultGrid columns={result.columns} rows={result.rows} /></div> : <Empty running={running} /> },
-              { name: "차트", content: result ? <div className={stale ? "opacity-50" : ""}><ResultChart columns={result.columns} rows={result.rows} /></div> : <Empty running={running} /> },
+              { name: "차트", content: result ? <div className={stale ? "opacity-50" : ""}><ResultChart columns={result.columns} rows={result.rows} settings={spec.chart} onChange={(chart) => change((current) => ({ ...current, chart }))} /></div> : <Empty running={running} /> },
               { name: "성능", content: compiled.ok ? <Performance key={key} spec={spec} catalog={catalog} /> : <Empty running={false} /> },
               { name: "SQL", content: compiled.ok ? <SqlView sql={compiled.sql} values={compiled.values} /> : <Empty running={false} /> },
             ]}
